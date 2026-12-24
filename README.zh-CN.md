@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.5" />
   <img src="https://img.shields.io/badge/运行时依赖-0-2563EB" alt="零运行时依赖" />
   <img src="https://img.shields.io/badge/额外_API_费用-%240_(双订阅周额度)-10B981" alt="零额外 API 费用" />
-  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-64748B" alt="跨平台" />
+  <img src="https://img.shields.io/badge/平台-Windows_(已实测)_%7C_macOS_%26_Linux_(未实测)-64748B" alt="平台支持" />
   <img src="https://img.shields.io/badge/License-MIT-F59E0B" alt="MIT 协议" />
 </p>
 
@@ -101,6 +101,9 @@ flowchart LR
   codex login
   ```
 
+> [!NOTE]
+> **跨系统实测说明：** 当前版本仅在 **Windows（Node.js v24.15.0）** 上完成了真机实测（11/11 自动化测试与 Antigravity + Codex 实机联调）。**macOS 与 Linux** 虽已编写跨平台代码与 `scripts/install.sh` 并通过静态/单元测试检查，但**尚未在真实 macOS / Linux 机器上实测**，欢迎 Mac/Linux 用户试用后提 Issue 或 PR 反馈！
+
 ### 方式一：一键脚本安装（推荐）
 
 克隆本仓库后运行对应系统的安装脚本，会自动安装到 `~/.gemini/config/plugins/codex-live` 并执行 `doctor.mjs` 自检。
@@ -174,6 +177,7 @@ node scripts/doctor.mjs
 
 - **目前限定为「双 Agent 协作」（Antigravity ↔ Codex）：** 本插件刻意聚焦在「哈基米 + GPT」这两个主力 Agent 的深度配合，不试图做成大而全的多 Agent 编排平台。
 - **仍受限于双方各自的订阅周额度：** 通过 `codex exec` 调用不会产生额外 API 费用，但会正常消耗你的 ChatGPT 5 小时 / 7 天订阅额度（侧边栏顶部可实时监控余量）。
+- **其他系统尚未实测（仅 Windows 真机验证）：** 目前全部实机验证与安装脚本测试均在 Windows 下完成；macOS / Linux 的安装脚本（`scripts/install.sh`）与 POSIX 路径/CLI 自动发现尚未在真实 macOS / Linux 环境实跑，如遇兼容问题欢迎反馈。
 - **需要 Node.js `>= 22.5.0`：** 依赖 Node 内置 `node:sqlite` 以实现零外部依赖。
 - **无头执行审批策略：** 为避免后台 `codex exec` 卡死在交互式确认弹窗，桥接器会在所选沙箱（`workspace-write` 或 `read-only`）下传 `approval_policy="never"`；请配合严格的工作区白名单与 Git 版本控制使用。
 

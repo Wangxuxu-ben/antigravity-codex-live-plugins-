@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.5" />
   <img src="https://img.shields.io/badge/Runtime_Dependencies-0-2563EB" alt="Zero runtime dependencies" />
   <img src="https://img.shields.io/badge/Extra_API_Cost-%240_(Weekly_Quota)-10B981" alt="$0 Extra API Cost" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-64748B" alt="Cross-platform" />
+  <img src="https://img.shields.io/badge/Platform-Windows_(Tested)_%7C_macOS_%26_Linux_(Untested)-64748B" alt="Platform support" />
   <img src="https://img.shields.io/badge/License-MIT-F59E0B" alt="MIT License" />
 </p>
 
@@ -100,6 +100,9 @@ flowchart LR
   npm install -g @openai/codex
   codex login
   ```
+
+> [!NOTE]
+> **Platform Verification Status:** This release has been **verified on Windows (Node.js v24.15.0)** with 11/11 automated tests and live Antigravity + Codex runs. Cross-platform support for **macOS and Linux** (`scripts/install.sh`, POSIX paths, shell unwrapping, and CLI discovery) is implemented and statically/unit-checked, but **has not yet been tested on live macOS or Linux machines** — feedback and PRs from macOS/Linux users are very welcome!
 
 ### Option 1: One-Command Install (Recommended)
 
@@ -200,6 +203,7 @@ We keep the scope intentionally honest and focused:
 
 - **Two Agents Only (By Design):** Currently bridges **Antigravity ↔ OpenAI Codex CLI** only. If you need an arbitrary N-agent swarm across 5+ providers, this is not that tool — it is built for rock-solid, low-friction 2-agent daily work.
 - **Weekly Subscription Limits Still Apply:** Using `codex exec` consumes your local ChatGPT subscription's 5h and 7d quotas (visible live in the side pane). Heavy background loops will naturally count toward those quotas.
+- **Windows Verified; macOS & Linux Untested on Live Hardware:** Core functionality, installer (`scripts/install.ps1`), and 11/11 tests are verified on Windows. `scripts/install.sh` and POSIX path/CLI handling have not yet been live-tested on real macOS/Linux machines.
 - **Node.js `>= 22.5.0` Required:** Uses Node's built-in `node:sqlite` module to stay at zero runtime dependencies.
 - **Codex CLI Headless Approval Mode:** Dispatched tasks run with `approval_policy="never"` inside the chosen sandbox (`workspace-write` or `read-only`) so headless `codex exec` doesn't block forever on interactive prompts. Keep your workspace allowlist tight and review diffs in git.
 
