@@ -1,0 +1,202 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="Codex Live Logo" width="84" height="84" />
+</p>
+
+<h1 align="center">Antigravity Codex Live</h1>
+
+<p align="center">
+  <strong>哈基米当大脑，Codex 当双手 —— 100% 走双订阅周额度、零额外 API 费用、全程透明可见的本地双 Agent 侧边栏插件。</strong>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="#为什么做这个插件">为什么做这个？</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#工作区配置必看">工作区配置</a> ·
+  <a href="#安全边界与透明性">安全与透明</a> ·
+  <a href="#当前限制与定位说明">当前限制</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.5" />
+  <img src="https://img.shields.io/badge/运行时依赖-0-2563EB" alt="零运行时依赖" />
+  <img src="https://img.shields.io/badge/额外_API_费用-%240_(双订阅周额度)-10B981" alt="零额外 API 费用" />
+  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-64748B" alt="跨平台" />
+  <img src="https://img.shields.io/badge/License-MIT-F59E0B" alt="MIT 协议" />
+</p>
+
+---
+
+<p align="center">
+  <img src="assets/preview-showcase.png" alt="Codex Live 侧边栏实机效果（深色英文 / 浅色中文）" width="920" />
+</p>
+
+> [!IMPORTANT]
+> **强烈建议：两端打开同一个工作区效果最佳！** 请在 **Antigravity** 和 **Codex** 中打开/注册**同一个项目目录**，这样两边共享同一套代码、Git 状态和 `AGENTS.md`，且在侧边栏点一下 Codex 修改过的文件就能直接在 Antigravity 里打开。  
+> **具体工作区完全由你自定义：** 仓库不含任何写死的个人路径，既支持自动读取 Codex 桌面端已注册工作区，也支持通过 `workspaces.json` 或环境变量自由配置。
+
+---
+
+## 为什么做这个插件？
+
+如果你日常同时重度使用 **Antigravity（Gemini / 哈基米）** 和 **OpenAI Codex（GPT）**，大概率会遇到下面这几个痛点：
+
+1. **「哈基米当大脑，GPT 干重活」才是舒服的分工：** Gemini 擅长做架构规划、方案拍板、文献/资料综合、以及把复杂结论讲成人话；Codex 擅长一头扎进代码库改代码、跑编译、调报错、跑测试。
+2. **「龙语」需要哈基米翻译，但又不能丢掉原始证据：** Codex 干完重活吐出来的技术汇报经常像密密麻麻的「龙语」——信息密度极高但读起来累。通过这个插件，Antigravity 会把 Codex 的核心结论、踩坑和边界翻译成清晰的人话交给你决策；与此同时，**Codex Live 侧边栏** 会把 Codex 的**原话、每条命令、退出码、改动文件和报错无损摊开在你眼前**，既好懂、又绝不黑盒。
+3. **市面上的多 Agent 协作框架，太复杂又让人不放心：** 动辄要起后台守护进程、消息队列、魔改终端劫持，或者放出一群看不清在干嘛的 Agent 满硬盘乱跑——配置门槛高，而且放在真实科研/工程项目里总怕删错改乱。
+4. **Codex 更新后 `codex exec` 直接走订阅周额度，完全不用额外买 API！** 只要你本来就有 Antigravity 和 ChatGPT（Codex）订阅，整套双 Agent 协作 **100% 走你自己的两个订阅周额度**，零额外 API Key、零按 Token 计费账单，侧边栏还实时盯着你的 **5 小时窗口 / 7 天周额度 / 当前上下文占用**！
+
+### 方案对比
+
+| 协作方式 | 部署复杂度 | 额外 API 费用 | 过程可见性 | 工作区安全性 |
+| :--- | :---: | :---: | :---: | :---: |
+| **手动来回复制粘贴** | 低 | ¥0 | 手动切窗口 | 手动把控 |
+| **重型多 Agent 框架 / Swarm** | 高（守护进程 / 队列 / 密钥） | 按 Token 烧 API | 常沦为黑盒日志 | 权限往往过宽 |
+| **Antigravity Codex Live（本项目）** | **单插件，0 运行时依赖** | **¥0（双订阅周额度直跑）** | **原生侧边栏实时直播 + 无损原话** | **严格工作区白名单 + 只读隔离** |
+
+---
+
+## 核心特性
+
+- **一体化 Antigravity 插件，开箱即用：** 把 MCP 桥接服务（`bridge/server.mjs`）、原生侧边栏 UI（`viewer/server.mjs` + 预编译 `dist/app.html`）与双 Agent 协作规则（`rules/AGENTS.md`）打包成单一插件，全程使用 `${PLUGIN_ROOT}` 与 `${PLUGIN_DATA}`，零写死路径。
+- **回复优先的原生侧边栏（Codex Live）：**
+  - **时间线过程直播：** 按时间顺序交错展示 Codex 过程汇报（commentary）、可折叠命令分组（点击看完整命令与标准输出）、**高亮自动展开失败步骤**、可点击跳转的改动文件列表、以及最终 Markdown 回复。
+  - **存活探针 + 一键中止：** 实时显示 Codex 进程 PID 存活状态、上次活动时间、最近 4 行输出快照，卡死或跑偏时可直接在侧边栏点击 **中止**。
+  - **订阅额度与模型直切：** 顶部状态栏实时展示 **5h 剩余 / 7d 周额度剩余 / 上下文占用 %**，点击模型胶囊即可切换默认模型与思考程度（`low` / `medium` / `high` / `xhigh`），自动原子写入 `~/.codex/config.toml`、下轮生效。
+  - **一键回传 Antigravity：** 每轮卡片底部提供 `复制原话`、`附到下条`、`AGY 复核` 按钮，随时让哈基米独立复核 Codex 的结论并翻译成大白话。
+  - **中英文双语 + 跟随宿主明暗主题：** 自动适配 Antigravity 深色/浅色主题和系统语言，顶栏支持一键切换 `中文 / EN`。
+- **省 Token 又无损排雷：** 默认以 `detail_level="findings"` 读取 Codex 回执（完整最终回复 + 自动筛出的异常/警告/踩坑汇报与真实失败命令），不把流水账塞爆上下文，也绝不漏掉 Codex 发现的 bug。
+- **严格工作区隔离：** 明确区分「工作区内（默认 `workspace-write`）」与「非工作区（默认落到独立隔离目录且 `read-only`）」，同一频道严禁跨工作区混用。
+- **可选同步到 Codex 桌面端：** 如希望在 Codex Desktop 客户端里也直接看到对话记录，可用 `codex_bind_session` 把桥接频道绑定到已有桌面端会话 UUID。
+
+---
+
+## 工作原理
+
+```mermaid
+flowchart LR
+    User["你在 Antigravity 主对话"] --> AGY["Antigravity（大脑 · 翻译 · 复核）"]
+    AGY -->|"MCP stdio: codex_ask / codex_sessions"| Bridge["bridge/server.mjs（零依赖 Node）"]
+    Bridge -->|"codex exec --json（走本机订阅周额度）"| Codex["本地 OpenAI Codex CLI"]
+    Bridge -->|"SQLite WAL + JSONL 日志"| DB["${PLUGIN_DATA}/bridge.db & jobs/*.jsonl"]
+    DB -->|"只读实时轮询"| Viewer["viewer/server.mjs（MCP App）"]
+    CodexHome["~/.codex/（config.toml · sessions · state_5.sqlite）"] -.->|"读取额度 / 模型 / 工作区"| Viewer
+    CodexHome -.->|"读取工作区 / 桌面端会话"| Bridge
+    Viewer -->|"隔离 iframe (ui://codex-live/app.html)"| Pane["Codex Live 侧边栏（时间线 · 额度 · 中止 · 复核）"]
+    Pane -->|"附到下条 / 一键让 AGY 复核"| AGY
+```
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- **Google Antigravity**（桌面客户端或 IDE，支持插件与 MCP App）
+- **Node.js `>= 22.5.0`**（直接使用内置 `node:sqlite`，运行时**零 `npm install`**）
+- **本地 OpenAI Codex CLI**（`@openai/codex` 或 Codex 桌面端），并已登录你的 ChatGPT 订阅账号：
+  ```bash
+  npm install -g @openai/codex
+  codex login
+  ```
+
+### 方式一：一键脚本安装（推荐）
+
+克隆本仓库后运行对应系统的安装脚本，会自动安装到 `~/.gemini/config/plugins/codex-live` 并执行 `doctor.mjs` 自检。
+
+**Windows（PowerShell）：**
+```powershell
+git clone https://github.com/Wangxuxu-ben/antigravity-codex-live.git
+cd antigravity-codex-live
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+**macOS / Linux：**
+```bash
+git clone https://github.com/Wangxuxu-ben/antigravity-codex-live.git
+cd antigravity-codex-live
+bash ./scripts/install.sh
+```
+
+### 方式二：手动安装
+
+直接将本仓库复制到 Antigravity 插件目录：
+- **Windows：** `%USERPROFILE%\.gemini\config\plugins\codex-live`
+- **macOS / Linux：** `~/.gemini/config/plugins/codex-live`
+
+然后运行零依赖自检脚本验证环境：
+```bash
+node scripts/doctor.mjs
+```
+
+> [!TIP]
+> 安装后在 Antigravity 的 **Plugins / Customizations** 页面确认启用 **Codex Live**（若新目录未立即出现在菜单中，重启一次 Antigravity 即可）。随后点击右上角侧边栏 **`+`** 菜单或左侧全局栏即可打开 **Codex Live**！
+
+---
+
+## 工作区配置（必看）
+
+为了避免误改无关项目，新建桥接频道时必须显式声明该会话属于**已注册工作区**（`in_workspace: true`）还是**工作区外**（`in_workspace: false`，默认 `read-only`）。
+
+本插件会自动合并以下三种工作区来源，按你的习惯任选其一即可：
+
+1. **自动发现 Codex 桌面端工作区（零配置）：** 只要你在 Codex Desktop 里添加过项目目录，插件会自动只读 `~/.codex/state_5.sqlite` 识别全部工作区。
+2. **自定义 `workspaces.json`（纯 CLI 用户首选）：** 复制 [`workspaces.example.json`](workspaces.example.json) 为 `workspaces.json` 放到插件数据目录（或插件根目录）：
+   ```json
+   {
+     "workspaces": [
+       { "name": "my-web-app", "path": "/Users/you/code/my-web-app" },
+       { "name": "my-project", "path": "D:\\Projects\\my-project" }
+     ]
+   }
+   ```
+3. **环境变量配置：** 在 `mcp_config.json` -> `mcpServers.bridge.env` 中设置 `CODEX_BRIDGE_WORKSPACES`（用系统路径分隔符分隔多个路径，或传 JSON 数组）或 `CODEX_BRIDGE_WORKSPACES_FILE`。
+
+> [!NOTE]
+> **同工作区最佳体验：** 请确保 Antigravity 打开的工作区目录与你在 Codex 里注册的工作区目录**保持一致**，这样两边才能共享同一份代码与 `AGENTS.md`，侧边栏里的改动文件链接才能一键跳转打开。
+
+---
+
+## 安全边界与透明性
+
+- **100% 纯本地运行：** 无云端中转、无遥测上报、无第三方代理；全部通信基于本地 stdio JSON-RPC 与本地 SQLite WAL。
+- **防命令注入：** 直接以参数数组启动本地 Codex 可执行文件（`shell: false`），不经过 shell 拼接。
+- **硬性工作区隔离：** 同一频道严禁混用工作区内/外会话；非工作区默认只读沙箱且落在独立临时目录，绝不污染真实项目。
+- **受控进程中止：** 侧边栏的「中止」按钮只会向 `bridge.db` 中明确记录为 `running` 的任务 PID 发送终止信号，无法误杀无关进程。
+- **极简写入面：** 仅向 `${PLUGIN_DATA}` 写入桥接日志与数据库；仅在你在侧边栏主动切换模型/思考程度时，才原子更新 `~/.codex/config.toml` 的 `model` 与 `model_reasoning_effort`。
+
+---
+
+## 当前限制与定位说明
+
+我们坚持把能力边界讲清楚，不画大饼：
+
+- **目前限定为「双 Agent 协作」（Antigravity ↔ Codex）：** 本插件刻意聚焦在「哈基米 + GPT」这两个主力 Agent 的深度配合，不试图做成大而全的多 Agent 编排平台。
+- **仍受限于双方各自的订阅周额度：** 通过 `codex exec` 调用不会产生额外 API 费用，但会正常消耗你的 ChatGPT 5 小时 / 7 天订阅额度（侧边栏顶部可实时监控余量）。
+- **需要 Node.js `>= 22.5.0`：** 依赖 Node 内置 `node:sqlite` 以实现零外部依赖。
+- **无头执行审批策略：** 为避免后台 `codex exec` 卡死在交互式确认弹窗，桥接器会在所选沙箱（`workspace-write` 或 `read-only`）下传 `approval_policy="never"`；请配合严格的工作区白名单与 Git 版本控制使用。
+
+---
+
+## 本地开发与测试
+
+仅在修改 `viewer/ui-src/` 前端代码后需要重新打包单文件 `viewer/dist/app.html`：
+
+```bash
+cd viewer/ui-src
+npm install
+npm run build
+```
+
+运行自动化测试与环境自检：
+
+```bash
+node --test tests/bridge-and-viewer.test.mjs
+node scripts/doctor.mjs
+```
+
+---
+
+## 开源协议
+
+[MIT](LICENSE)

@@ -1,0 +1,300 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { DatabaseSync } from "../bridge/runtime.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+
+const root = path.resolve(import.meta.dirname, "..");
+const json = JSON.stringify;
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, "isolated-"));
+  const data = fs.mkdtempSync(path.join(dir, "data-"));
+  const home = fs.mkdtempSync(path.join(dir, "home-"));
+  const cwd = path.join(dir, "sample project");
+  const cli = path.join(dir, "codex.mjs");
+  const html = path.join(dir, "mock.html");
+  const config = path.join(home, "config.toml");
+  const dbPath = path.join(data, "bridge.db");
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(html, "<main>Mock app</main>");
+  fs.writeFileSync(cli, `
+    let prompt = "";
+    for await (const chunk of process.stdin) prompt += chunk;
+    console.log(JSON.stringify({type:"thread.started",thread_id:"mock-session"}));
+    if (prompt === "wait") setTimeout(() => {}, 12000);
+    else console.log(JSON.stringify({type:"item.completed",item:{
+      type:"agent_message",text:JSON.stringify(process.argv.slice(2))
+    }}));
+  `);
+  fs.writeFileSync(path.join(data, "workspaces.json"), json({workspaces: [cwd, path.join(dir, "second")]}));
+  const env = { ...process.env, CODEX_HOME: home, CODEX_CLI_PATH: cli,
+    CODEX_BRIDGE_DATA_DIR: data, CODEX_BRIDGE_WORKSPACES_FILE: "",
+    CODEX_BRIDGE_WORKSPACES: json([{name:"backend", path:cwd}]),
+    CODEX_BRIDGE_NON_WORKSPACE_DIR: "", CODEX_LIVE_APP_HTML: html,
+    TEMP: dir, TMP: dir, TMPDIR: dir };
+  const clients = [];
+  t.after(async () => {
+    for (const child of clients) {
+      if (child.exitCode !== null || child.signalCode) continue;
+      const done = once(child, "close");
+      child.stdin.end();
+      const timer = setTimeout(() => child.kill(), 1500);
+      await done;
+      clearTimeout(timer);
+    }
+    fs.rmSync(dir, { recursive:true, force:true, maxRetries:5 });
+  });
+
+  async function start(server, args = []) {
+    const child = spawn(process.execPath, [
+      ...process.execArgv.filter(x => x === "--experimental-sqlite"),
+      path.join(root, server, "server.mjs"), ...args,
+    ], { env, cwd:dir, windowsHide:true });
+    clients.push(child);
+    const lines = readline.createInterface({ input:child.stdout })[Symbol.asyncIterator]();
+    let stderr = "", id = 0;
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    async function rpc(method, params = {}) {
+      child.stdin.write(json({jsonrpc:"2.0",id:++id,method,params}) + "\n");
+      const timer = setTimeout(() => child.kill(), 10000);
+      const {value,done} = await lines.next();
+      clearTimeout(timer);
+      assert.equal(done,false,stderr);
+      const reply = JSON.parse(value);
+      assert.equal(reply.id,id);
+      assert.ifError(reply.error);
+      return reply.result;
+    }
+    const init = await rpc("initialize", {protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"test",version:"1"}});
+    assert.ok(init.serverInfo.name);
+    child.stdin.write(json({jsonrpc:"2.0",method:"notifications/initialized"}) + "\n");
+    const {tools} = await rpc("tools/list");
+    async function call(name, args = {}, error) {
+      const r = await rpc("tools/call", {name,arguments:args});
+      const text = r.content[0].text;
+      if (error) {
+        assert.ok(r.isError, text);
+        assert.match(text,error);
+        return;
+      }
+      assert.ok(!r.isError,text);
+      return r.structuredContent ?? JSON.parse(text);
+    }
+    return {rpc,call,tools};
+  }
+  return {dir,data,home,cwd,config,dbPath,start,env,cli};
+}
+
+test("Bridge handshake, mailbox gating, merged workspace sources and config defaults", async t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.config, 'model = "demo"\nmodel_reasoning_effort = "high"\n[profile]\nmodel = "ignored"\n');
+  const db = new DatabaseSync(path.join(f.home,"state_5.sqlite"));
+  db.exec("CREATE TABLE projects(id INTEGER,name TEXT); CREATE TABLE project_roots(project_id INTEGER,path TEXT); INSERT INTO projects VALUES(1,'desktop')");
+  const add = db.prepare("INSERT INTO project_roots VALUES(1,?)");
+  add.run(f.cwd);
+  add.run(path.join(f.dir,"third"));
+  db.close();
+  const b = await f.start("bridge");
+  assert.deepEqual(b.tools.map(x => x.name).sort(), ["codex_ask","codex_bind_session","codex_job_status","codex_read_thread","codex_sessions"]);
+  await b.call("mailbox_post",{content:"blocked"},/unavailable/i);
+  const s = await b.call("codex_sessions");
+  assert.deepEqual(s.registered_workspaces.map(w => w.workspace_name),["backend","second","desktop"]);
+  assert.ok(s.registered_workspaces.every(w => w.source && "project_id" in w && w.root_path));
+  assert.equal(s.effective_model,"demo");
+  assert.equal(s.effective_reasoning_effort,"high");
+  assert.equal(s.non_workspace_dir,path.join(f.data,"scratch-non-workspace"));
+  const extra = path.join(f.dir,"extra.json");
+  fs.writeFileSync(extra,json([path.join(f.dir,"fourth")]));
+  f.env.CODEX_BRIDGE_WORKSPACES_FILE = extra;
+  f.env.CODEX_BRIDGE_WORKSPACES = [f.cwd,path.join(f.dir,"fifth")].join(path.delimiter);
+  const m = await f.start("bridge",["--enable-mailbox","--data-dir",f.data]);
+  assert.equal(m.tools.length,8);
+  assert.deepEqual((await m.call("codex_sessions")).registered_workspaces.map(w => w.workspace_name),
+    ["sample project","fifth","fourth","desktop"]);
+});
+
+test("PATH discovery resolves npm wrappers without a shell", async t => {
+  const f = fixture(t);
+  delete f.env.CODEX_CLI_PATH;
+  f.env.PATH = f.dir;
+  const windows = process.platform === "win32";
+  const bin = path.join(f.dir, windows ? "node_modules/@openai/codex/bin/codex.js" : "codex");
+  fs.mkdirSync(path.dirname(bin),{recursive:true});
+  fs.writeFileSync(bin,"",{mode:0o700});
+  if (windows) fs.writeFileSync(path.join(f.dir,"codex.cmd"),"");
+  const b = await f.start("bridge");
+  const s = await b.call("codex_sessions");
+  assert.deepEqual(s.codex_binary, windows ? {command:process.execPath,baseArgs:[bin]} : {command:bin,baseArgs:[]});
+});
+
+test("Workspace boundary, resume validation, CLI overrides and Markdown without mailbox tools", async t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.config,'model = "base"\nmodel_reasoning_effort = "medium"\nCODEX_CLI_PATH = '+json(f.cli)+'\n');
+  delete f.env.CODEX_CLI_PATH;
+  const {call} = await f.start("bridge");
+  const ask = (args,error) => call("codex_ask",{prompt:"hello",...args},error);
+  await ask({in_workspace:true,cwd:f.cwd+"-other"},/in_workspace=true.*workspaces.json/);
+  await ask({in_workspace:false,cwd:f.cwd},/in_workspace=false.*registered workspace/);
+  await ask({in_workspace:true,cwd:f.cwd,reasoning_effort:"none"},/Invalid reasoning/);
+  const link = path.join(f.cwd, "external");
+  fs.symlinkSync(f.home,link,process.platform === "win32" ? "junction" : "dir");
+  await ask({in_workspace:true,cwd:path.join(link,"new")},/symbolic link/);
+  assert.equal(fs.existsSync(path.join(f.home,"new")),false);
+  const result = await ask({in_workspace:true,cwd:f.cwd,model:"override",reasoning_effort:"xhigh"});
+  assert.equal(result.status,"completed",result.error);
+  assert.equal(result.effective_model,"override");
+  assert.equal(result.effective_reasoning_effort,"xhigh");
+  const args = JSON.parse(result.reply);
+  assert.equal(args[args.indexOf("-m")+1],"override");
+  assert.equal(args[args.indexOf('model_reasoning_effort="xhigh"')-1],"-c");
+  assert.match(fs.readFileSync(path.join(f.data,"transcripts/default.md"),"utf8"),/hello[\s\S]*override/);
+  await ask({in_workspace:false},/in_workspace=false/);
+  const resumed = await ask({in_workspace:true,reasoning_effort:"low"});
+  assert.ok(JSON.parse(resumed.reply).includes('model_reasoning_effort="low"'));
+  const fresh = await ask({new_session:true,in_workspace:false,log_to_mailbox:false});
+  assert.equal(fresh.effective_model,"base");
+  assert.equal(fresh.effective_reasoning_effort,"medium");
+  assert.equal(fresh.sandbox,"read-only");
+});
+
+test("Viewer handshake, missing DB, resource override and atomic config creation and update", async t => {
+  const f = fixture(t);
+  f.env.CODEX_HOME = path.join(f.home,"new");
+  f.env.CODEX_BRIDGE_DATA_DIR = path.join(f.dir,"unused");
+  const {rpc,call,tools} = await f.start("viewer",["--data-dir",f.data]);
+  assert.equal(tools.length,4);
+  assert.deepEqual(tools.find(x=>x.name==="codex_live_cancel_job")._meta.ui.visibility,["app"]);
+  const {resources} = await rpc("resources/list");
+  assert.equal(resources[0].uri,"ui://codex-live/app.html");
+  assert.equal((await rpc("resources/read",{uri:resources[0].uri})).contents[0].text,"<main>Mock app</main>");
+  const state = await call("codex_live_state");
+  assert.equal(state.db_missing,true);
+  assert.deepEqual(state.setup_info,{registered_workspaces_count:2,codex_config_exists:false,data_dir:f.data});
+  assert.ok(!fs.existsSync(f.dbPath));
+  const config = path.join(f.env.CODEX_HOME,"config.toml");
+  await call("codex_live_set_config",{model:"demo",reasoning_effort:"high"});
+  fs.appendFileSync(config,'\n[profile]\nmodel = "private"\n');
+  const changed = await call("codex_live_set_config",{reasoning_effort:"minimal"});
+  assert.equal(changed.codex_config.reasoning_effort,"minimal");
+  assert.match(fs.readFileSync(config,"utf8"),/model = "demo"[\s\S]*model = "private"/);
+  await call("codex_live_set_config",{model:"bad\nvalue"},/invalid/i);
+  assert.equal((await call("codex_live_state")).setup_info.codex_config_exists,true);
+  assert.deepEqual(fs.readdirSync(f.env.CODEX_HOME),["config.toml"]);
+});
+
+test("Viewer JSONL timeline, rollout actions, workspace metadata and cancellation validation", async t => {
+  const f = fixture(t);
+  await f.start("bridge");
+  const log = path.join(f.data,"job.jsonl");
+  const shells = ["powershell.exe -Command","pwsh -Command","/bin/bash -lc","/bin/zsh -lc","bash -lc","sh -c"];
+  const items = [{type:"agent_message",phase:"commentary",text:"Reviewing"},
+    ...shells.map((sh,i)=>({type:"command_execution",command:sh+" 'echo "+i+"'",exit_code:i===1?1:0})),
+    {type:"file_change",changes:[{path:"a.txt",kind:"add"}]},
+    {type:"error",severity:"warning",message:"check this"}];
+  fs.writeFileSync(log,items.map(item=>json({type:"item.completed",item})).join("\n")+"\n[STDERR] stderr message\n");
+  const sessions = path.join(f.home,"sessions/2025/10/01");
+  fs.mkdirSync(sessions,{recursive:true});
+  const rollout = path.join(sessions,"rollout-example-id.jsonl");
+  fs.writeFileSync(rollout,json({type:"response_item",payload:{type:"custom_tool_call",name:"monitor",input:'{"yield_time_ms":120000}'}})+"\n");
+  const db = new DatabaseSync(f.dbPath);
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO threads(name,cwd,in_workspace,workspace_name,updated_at) VALUES('backend',?,1,'backend',?)").run(f.cwd,now);
+  db.prepare("INSERT INTO jobs(job_id,thread,codex_thread_id,cwd,sandbox,status,pid,prompt,log_path,created_at,updated_at) VALUES('running','backend','example-id',?,'read-only','running',?,'test',?,?,?)")
+    .run(f.cwd,process.pid,log,now,now);
+  db.close();
+  const {call} = await f.start("viewer");
+  const probe = new DatabaseSync(f.dbPath,{readOnly:true});
+  const dataVersion = () => probe.prepare("PRAGMA data_version").get().data_version;
+  const before = dataVersion();
+  const state = await call("codex_live_state");
+  assert.equal(dataVersion(),before);
+  probe.close();
+  const j = state.jobs[0];
+  for (const row of [j,state.threads[0]]) {
+    assert.equal(row.in_workspace,true);
+    assert.equal(row.workspace_name,"backend");
+  }
+  assert.equal(j.commentaries[0].text,"Reviewing");
+  assert.deepEqual(j.timeline.filter(x=>x.kind==="command").map(x=>x.command),shells.map((_,i)=>"echo "+i));
+  assert.equal(j.commands_total,6);
+  assert.equal(j.failed_command_count,1);
+  assert.equal(j.file_change_count,1);
+  assert.deepEqual(j.log_warnings,["check this"]);
+  assert.deepEqual(j.log_errors,["stderr message"]);
+  assert.deepEqual(j.rollout_action_info,{kind:"monitor_wait",minutes:2});
+  assert.match(j.rollout_action,/Monitoring/);
+  fs.appendFileSync(rollout,json({type:"response_item",payload:{type:"function_call",name:"inspect"}})+"\n");
+  assert.deepEqual((await call("codex_live_state")).jobs[0].rollout_action_info,{kind:"tool",name:"inspect"});
+  await call("codex_live_cancel_job",{},/required/);
+  await call("codex_live_cancel_job",{job_id:"missing"},/not found/i);
+  assert.deepEqual(await call("codex_live_cancel_job",{job_id:"running"}),
+    {ok:true,job_id:"running",killed:false,status:"cancelled"});
+  await call("codex_live_cancel_job",{job_id:"running"},/not running/);
+  assert.equal((await call("codex_live_state")).jobs[0].rollout_action_info,null);
+});
+
+test("Cancel live child and recorded PID, preserving cancelled after child close", async t => {
+  const f = fixture(t);
+  const bridge = await f.start("bridge");
+  const viewer = await f.start("viewer");
+  const second = await f.start("bridge");
+  for (const client of [bridge,viewer,second]) {
+    const job = await bridge.call("codex_ask",{prompt:"wait",mode:"async",in_workspace:false,new_session:true});
+    const result = client === viewer
+      ? await client.call("codex_live_cancel_job",{job_id:job.job_id})
+      : await client.call("codex_job_status",{job_id:job.job_id,cancel:true});
+    assert.equal(result.killed,true);
+    await delay(150);
+    const status = await bridge.call("codex_job_status",{job_id:job.job_id});
+    assert.equal(status.status,"cancelled");
+    assert.equal(status.in_workspace,false);
+  }
+});
+
+test("No hardcoded personal paths or secrets in release files", () => {
+  const forbidden = /[A-Za-z]:\\Users\\[^\\/\s"']+|\/Users\/(?!you\b)[^/\s"']+|\/home\/(?!you\b)[^/\s"']+|sk-[A-Za-z0-9]{20,}|WindowsApps[\\/]OpenAI\.Codex_[0-9.]+/i;
+  function scan(file) {
+    const p = path.join(root,file);
+    if (fs.statSync(p).isDirectory()) {
+      for (const child of fs.readdirSync(p)) scan(path.join(file,child));
+    } else {
+      assert.doesNotMatch(fs.readFileSync(p,"utf8"),forbidden,file);
+    }
+  }
+  for (const file of ["bridge","viewer/server.mjs","viewer/ui-src/app.mjs","scripts","plugin.json","mcp_config.json","rules","README.md","README.zh-CN.md"]) scan(file);
+});
+
+test("Native installer copies the release, refuses overwrite and supports force updates", t => {
+  const f = fixture(t);
+  const windows = process.platform === "win32";
+  if (!fs.existsSync(path.join(root,"viewer/dist/app.html")) || !fs.existsSync(path.join(root,"README.md")))
+    return t.skip("Release assets not built yet");
+  const target = path.join(f.dir, "test install");
+  const args = windows
+    ? ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",path.join(root,"scripts/install.ps1"),"-Target",target]
+    : [path.join(root,"scripts/install.sh"),"--target",target];
+  function install(force = false) {
+    return spawnSync(windows ? "powershell.exe" : "sh",
+      force ? [...args, windows ? "-Force" : "--force"] : args,
+      { cwd:f.dir, env:f.env, encoding:"utf8", timeout:30000, windowsHide:true });
+  }
+  const run = install();
+  assert.equal(run.status,0,run.stderr + run.stdout);
+  assert.match(run.stdout,/Viewer initialize/);
+  assert.equal(fs.existsSync(path.join(target,"viewer/ui-src")),false);
+  assert.equal(fs.existsSync(path.join(target,"tests")),false);
+  const local = path.join(target,"workspaces.json");
+  fs.writeFileSync(local,"[]");
+  assert.notEqual(install().status,0);
+  const updated = install(true);
+  assert.equal(updated.status,0,updated.stderr + updated.stdout);
+  assert.equal(fs.readFileSync(local,"utf8"),"[]");
+  for (const file of ["bridge/runtime.mjs","viewer/server.mjs","viewer/dist/app.html","plugin.json","README.md","LICENSE"]) {
+    assert.ok(fs.readFileSync(path.join(root,file)).equals(fs.readFileSync(path.join(target,file))),file);
+  }
+});

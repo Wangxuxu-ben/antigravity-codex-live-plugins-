@@ -1,0 +1,18 @@
+{
+  "name": "codex-live",
+  "displayName": "Codex Live",
+  "version": "1.0.0",
+  "description": "Local two-agent bridge and live side pane pairing Antigravity (Gemini) with OpenAI Codex CLI on your existing weekly subscriptions — zero extra API bills, strict workspace isolation, and real-time execution visibility.",
+  "author": {
+    "name": "Wangxuxu-ben",
+    "url": "https://github.com/Wangxuxu-ben"
+  },
+  "homepage": "https://github.com/Wangxuxu-ben/antigravity-codex-live",
+  "repository": "https://github.com/Wangxuxu-ben/antigravity-codex-live",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check my registered Codex workspaces and recent sessions",
+    "Open the Codex Live side pane to monitor active tasks",
+    "Ask Codex to audit this workspace and explain its findings in plain language"
+  ]
+}

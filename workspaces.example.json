@@ -1,0 +1,13 @@
+{
+  "$comment": "Optional explicit workspace allowlist for Codex CLI users (or to supplement Codex Desktop auto-discovery). Copy to workspaces.json in your plugin data directory or set CODEX_BRIDGE_WORKSPACES_FILE.",
+  "workspaces": [
+    {
+      "name": "my-web-app",
+      "path": "/path/to/your/my-web-app"
+    },
+    {
+      "name": "my-ml-project",
+      "path": "D:\\Projects\\my-ml-project"
+    }
+  ]
+}

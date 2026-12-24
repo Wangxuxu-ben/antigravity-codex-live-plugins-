@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "bridge": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "${PLUGIN_ROOT}/bridge/server.mjs",
+        "--role",
+        "antigravity",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    },
+    "viewer": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "${PLUGIN_ROOT}/viewer/server.mjs",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}
