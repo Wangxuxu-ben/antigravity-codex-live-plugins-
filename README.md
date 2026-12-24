@@ -139,6 +139,34 @@ node scripts/doctor.mjs
 
 ---
 
+## How to Invoke Codex (Daily Workflow)
+
+Once enabled, the bundled [rules/AGENTS.md](rules/AGENTS.md) automatically teaches Antigravity how to orchestrate local Codex via MCP — no manual CLI flags needed:
+
+1. **Delegate in plain language from Antigravity's main chat (recommended):**
+   - First time in a project: *"Check my registered Codex workspaces, then ask Codex to debug this test failure and run the suite."*
+   - Follow-ups: *"Ask Codex to refactor this module at `high` reasoning effort and translate its findings clearly for me."*
+2. **Chat directly in the Codex Live side pane:**
+   - Click **`+`** in the top bar to start a channel (choose a registered workspace or read-only scratch), or pick an existing channel, type into the bottom composer, and press **`Ctrl+Enter`** (`Cmd+Enter` on macOS).
+3. **Switch model & reasoning effort anytime:**
+   - Click the model pill in the side pane header to update defaults in `~/.codex/config.toml` (takes effect on the next turn), or pass `model` / `reasoning_effort` per turn.
+
+### Why Don't Bridge Sessions Show Up in the Codex Desktop App? (And How to Resume Them)
+
+> [!NOTE]
+> **This is expected — nothing is lost:** Headless bridge runs invoke `codex exec`, which Codex stores in `~/.codex/state_5.sqlite` with `source = 'exec'`. Because the **Codex Desktop GUI only lists `source = 'vscode'` threads**, new bridge channels won't appear in the Codex Desktop sidebar by default. Everything is streamed live in **Antigravity's Codex Live side pane** and persisted locally under `~/.codex/sessions/` and `${PLUGIN_DATA}/transcripts/`.
+
+If you ever want to view or take over a bridge session inside Codex directly, you have **three easy options**:
+
+- **Option A — Ask Codex directly to restore context:** Grab the `codex_thread_id` (via `codex_sessions` or the transcript header) and tell Codex inside the same workspace to restore/read that session ID (or its rollout JSONL / transcript Markdown) and pick up right where it left off.
+- **Option B — Native CLI resume (exact session handoff):** Run in your terminal:
+  ```bash
+  codex resume <codex_thread_id>
+  ```
+- **Option C — Keep replies visible in Codex Desktop from the start:** Create a thread in Codex Desktop first, then tell Antigravity to bind your bridge channel to that thread UUID via `codex_bind_session`. Subsequent `codex_ask` turns will append directly to that Desktop thread.
+
+---
+
 ## Workspace Configuration
 
 To prevent accidental edits across projects, `codex_ask` requires declaring whether a new channel runs **inside a registered workspace** (`in_workspace: true`) or **outside all workspaces** (`in_workspace: false`, defaulting to `read-only`).

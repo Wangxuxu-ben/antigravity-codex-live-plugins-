@@ -144,6 +144,35 @@ node scripts/doctor.mjs
 
 ---
 
+## 日常怎么调 Codex？（3 种用法）
+
+装好插件后，内置协作规则 [rules/AGENTS.md](rules/AGENTS.md) 会自动教会 Antigravity 怎么调度本地 Codex，你不需要手写任何命令：
+
+1. **在 Antigravity 主对话里直接说人话派活（最常用）**：
+   - 第一次用某个项目时，直接说：`「先用 codex_sessions 检查我的工作区，然后在当前项目开个频道让 Codex 排查一下这个报错并跑完测试」`。
+   - 后续在同一项目里直接说：`「让 Codex 接着改」「把刚才的结果让 Codex 用 high 深度再复核一遍」`，Antigravity 会自动调用 `codex_ask` 并把 Codex 吐出来的「龙语」翻译成人话给你看。
+2. **在右侧 Codex Live 侧边栏直接给 Codex 发消息**：
+   - 点顶栏 **`+`** 新建频道（选一个已注册工作区或只读隔离区），或在下拉框选好已有频道，直接在侧边栏最底部输入框敲任务按 **`Ctrl+Enter`** 发送，不走主对话模型也能直接调 Codex。
+3. **随时切模型与思考程度**：
+   - 点侧边栏顶部的模型胶囊（如 `GPT-5.3 Codex · high`）即可修改全局默认配置（写入 `~/.codex/config.toml`，下轮生效），或在派活时直接口头指定 `low / medium / high / xhigh`。
+
+### 为什么在 Codex / ChatGPT 客户端里看不到桥接记录？怎么找回或接管？
+
+> [!NOTE]
+> **这是正常现象，不是丢记录：** 桥接器默认通过 `codex exec` 无头模式调用本地 Codex，这类会话在 `~/.codex/state_5.sqlite` 中标记为 `source = 'exec'`；而 **Codex 桌面端客户端默认只展示自己创建的 `source = 'vscode'` 会话**，因此默认不会出现在 Codex 客户端左侧列表里——但所有完整过程、命令、回复都实时显示在 **Antigravity 的 Codex Live 侧边栏**，同时完整保存在本地 `~/.codex/sessions/` 与 `${PLUGIN_DATA}/transcripts/` 下。
+
+如果你确实想把某次桥接对话搬回 Codex 那边继续干，有 **3 种方式**：
+
+- **方式 A（在 Codex 桌面端直接让它恢复接手）**：从 Antigravity 调一次 `codex_sessions`（或看侧边栏/日志）拿到 `codex_thread_id`，在 Codex 桌面端同一工作区里直接跟它说**「帮我恢复并接续这个会话 `<codex_thread_id>`（或读取对应的 rollout / transcript 记录）」**，Codex 就能直接把历史上下文和改动全读出来接着干。
+- **方式 B（终端一行命令原生无缝续聊）**：在项目终端直接运行：
+  ```bash
+  codex resume <codex_thread_id>
+  ```
+  即可按原生 CLI 交互界面完整恢复整个上下文。
+- **方式 C（想一开始就在 Codex 桌面端列表里直接看见）**：先在 Codex 桌面端对应工作区新建一个对话，然后在 Antigravity 里说**「把频道 `xxx` 绑定到我刚才新建的那个 Codex 桌面端会话」**（触发 `codex_bind_session`），之后每次派发都会直接续写到那个桌面端会话里。
+
+---
+
 ## 工作区配置（必看）
 
 为了避免误改无关项目，新建桥接频道时必须显式声明该会话属于**已注册工作区**（`in_workspace: true`）还是**工作区外**（`in_workspace: false`，默认 `read-only`）。
