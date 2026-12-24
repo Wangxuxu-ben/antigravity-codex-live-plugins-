@@ -5,7 +5,7 @@
 <h1 align="center">Antigravity Codex Live</h1>
 
 <p align="center">
-  <strong>Gemini thinks, Codex builds — a local two-agent MCP bridge &amp; live side pane running 100% on your existing weekly subscriptions.</strong>
+  <strong>The grad-student &amp; researcher dream duo: Gemini thinks, Codex builds — stop being a human copy-paste courier between two AIs, running 100% on your existing weekly subscriptions ($0 extra API cost).</strong>
 </p>
 
 <p align="center">
@@ -39,20 +39,21 @@
 
 ## Why This Exists
 
-Most developers today bounce between two great models — **Gemini in Antigravity** (strong at planning, synthesis, research, and clear explanations) and **GPT / Codex** (relentless at deep coding, terminal debugging, builds, and test loops) — while running into four recurring frustrations:
+If you're a grad student, researcher, or developer juggling **Antigravity (Gemini)** and **OpenAI Codex (GPT)** every day, this probably sounds painfully familiar:
 
-1. **Dense Codex engineering output needs a translator:** Codex often outputs terse, deeply technical logs and patch summaries. Letting Antigravity act as the **brain & translator** turns raw engineering dumps into clear decisions, while the **Codex Live** side pane keeps **100% verbatim raw evidence** visible so nothing gets glossed over.
-2. **Existing multi-agent frameworks feel over-engineered & opaque:** Running background daemons, message brokers, tmux/PTY scrapers, or autonomous 8-agent swarms is complex to set up and nerve-wracking to trust with real repositories.
-3. **Why pay API bills twice?** OpenAI's Codex CLI (`codex exec`) supports running directly against your existing **ChatGPT subscription weekly quota** (5-hour & 7-day windows). Paired with your Antigravity subscription, the entire two-agent workflow runs on **your two existing subscriptions — zero extra API keys, zero pay-per-token bills**.
-4. **Black-box execution kills trust:** When one agent delegates to another in the background, you shouldn't have to guess whether it hung, edited the wrong repo, or burned your quota. **Codex Live** streams every commentary update, shell command, exit code, file change, PID heartbeat, context window %, and 5h/7d quota bar directly in Antigravity's native side pane — with a one-click **Stop** button.
+- **Stop being the human copy-paste courier between two AIs:** Brainstorm in Antigravity → copy-paste to Codex to code & run experiments → copy-paste walls of terminal logs back to Antigravity to debug → repeat 40 times a day. You shouldn't be the glue tool!
+- **Gemini as the Brain, Codex as the Hands:** Antigravity shines at literature synthesis, architecture, experiment design, and clear human explanations; Codex is relentless at diving into repos, editing code, debugging builds, and running test suites.
+- **Translate dense Codex "dragon-tongue" logs without losing raw truth:** Codex often outputs terse, ultra-dense engineering dumps that are exhausting to parse. Antigravity translates them into clear decisions and plain-English takeaways, while the **Codex Live** side pane streams **100% verbatim commentary, commands, exit codes, file diffs, and final replies** so nothing gets hidden.
+- **Why only two agents (and not a complex multi-agent swarm)?** Heavy multi-agent frameworks demand daemons, queues, API keys, and terrifyingly broad permissions over your thesis or experiment repo. We intentionally stay focused on **two agents only** — zero bloat, strict workspace isolation, and full live visibility with a one-click **Stop** button.
+- **$0 extra API bills thanks to `codex exec` weekly subscription support:** OpenAI's Codex CLI (`codex exec`) runs directly on your existing **ChatGPT subscription weekly quota** (5-hour & 7-day windows). Paired with your Antigravity subscription, the whole two-agent workflow runs **100% on your two existing weekly quotas — no API keys, no surprise token bills**.
 
 ### How It Compares
 
 | Approach | Setup Complexity | Extra API Cost | Visibility | Workspace Safety |
 | :--- | :---: | :---: | :---: | :---: |
-| **Manual Copy-Paste** | Low | \$0 | Manual | Manual |
+| **Manual Copy-Paste** | Low | $0 | Manual | Manual |
 | **Heavy Multi-Agent Swarms** | High (daemons / brokers / keys) | Pay-per-token API | Often opaque logs | Broad shell permissions |
-| **Antigravity Codex Live (This Plugin)** | **1 plugin, 0 npm runtime deps** | **\$0 (uses both weekly quotas)** | **Live native side pane + raw logs** | **Strict allowlist + read-only fallback** |
+| **Antigravity Codex Live (This Plugin)** | **1 plugin, 0 npm runtime deps** | **$0 (uses both weekly quotas)** | **Live native side pane + raw logs** | **Strict allowlist + read-only fallback** |
 
 ---
 
