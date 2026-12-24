@@ -107,15 +107,15 @@ Clone the repository and run the installer for your OS. It copies the plugin bun
 
 **Windows (PowerShell):**
 ```powershell
-git clone https://github.com/Wangxuxu-ben/antigravity-codex-live.git
-cd antigravity-codex-live
+git clone https://github.com/Wangxuxu-ben/antigravity-codex-live-plugins-.git
+cd antigravity-codex-live-plugins-
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 **macOS / Linux:**
 ```bash
-git clone https://github.com/Wangxuxu-ben/antigravity-codex-live.git
-cd antigravity-codex-live
+git clone https://github.com/Wangxuxu-ben/antigravity-codex-live-plugins-.git
+cd antigravity-codex-live-plugins-
 bash ./scripts/install.sh
 ```
 
