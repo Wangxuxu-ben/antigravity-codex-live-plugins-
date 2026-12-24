@@ -186,6 +186,25 @@ const I18N = {
     autoOff: "Live auto-poll paused",
     refreshed: "Refreshed",
     initFailed: (e) => `Initialization failed: ${e}`,
+    composerPlaceholder: "Message Codex directly…",
+    composerRunningPlaceholder: "Codex is running on this channel…",
+    sandboxWrite: "Workspace write",
+    sandboxRead: "Read-only",
+    sandboxLockedTip: "Non-workspace scratch channels stay read-only for safety",
+    sandboxToggleTip: "Click to toggle workspace-write / read-only",
+    sendBtn: "Send",
+    sendingBtn: "Sending…",
+    runningBtn: "Running",
+    sentToast: (th) => `Sent to Codex on '${th}'`,
+    sendErrToast: (e) => `Send failed: ${e}`,
+    newChannelTitle: "New Codex Channel",
+    newChannelName: "Channel Name",
+    newChannelScope: "Workspace",
+    newChannelScratch: "Read-only Scratch (outside workspaces)",
+    newChannelCreate: "Create",
+    newChannelCancel: "Cancel",
+    newChannelReady: (name) => `Channel '${name}' ready — type below to start`,
+    newChannelTooltip: "New Codex channel",
   },
   zh: {
     langTag: "EN",
@@ -315,6 +334,25 @@ const I18N = {
     autoOff: "已暂停自动轮询",
     refreshed: "已刷新",
     initFailed: (e) => `初始化失败: ${e}`,
+    composerPlaceholder: "直接发消息给 Codex…",
+    composerRunningPlaceholder: "当前频道运行中，等待完成或点击中止…",
+    sandboxWrite: "工作区可写",
+    sandboxRead: "只读",
+    sandboxLockedTip: "非工作区隔离频道默认锁定只读以防误改文件",
+    sandboxToggleTip: "点击切换工作区可写 / 只读沙箱",
+    sendBtn: "发送",
+    sendingBtn: "发送中…",
+    runningBtn: "运行中",
+    sentToast: (th) => `已发送到频道 ${th}`,
+    sendErrToast: (e) => `发送失败: ${e}`,
+    newChannelTitle: "新建 Codex 频道",
+    newChannelName: "频道名称",
+    newChannelScope: "所属工作区",
+    newChannelScratch: "只读隔离区（工作区外）",
+    newChannelCreate: "创建",
+    newChannelCancel: "取消",
+    newChannelReady: (name) => `已切换到新频道 ${name}，在下方输入即可对话`,
+    newChannelTooltip: "新建 Codex 频道",
   },
 };
 
@@ -344,8 +382,12 @@ const state = {
   autoPoll: true,
   polling: false,
   savingConfig: false,
+  sendingPrompt: false,
   cancellingJobId: "",
-  openPopover: null, // 'thread' | 'config' | null
+  sandboxOverride: "", // '' | 'workspace-write' | 'read-only'
+  draftChannel: null, // { name, in_workspace, cwd, workspace_name, sandbox }
+  newModalScope: "", // '__scratch__' | root_path
+  openPopover: null, // 'thread' | 'new' | 'config' | null
   collapsedCards: new Map(),
   expandedPrompts: new Set(),
   expandedCommentaries: new Set(),
@@ -369,6 +411,7 @@ let toastTimer = null;
 const elDot = document.getElementById("brand-dot");
 const elThreadTrigger = document.getElementById("thread-trigger");
 const elThreadLabel = document.getElementById("thread-label");
+const elNewThreadBtn = document.getElementById("btn-new-thread");
 const elConfigTrigger = document.getElementById("config-trigger");
 const elConfigModelText = document.getElementById("config-model-text");
 const elConfigEffortText = document.getElementById("config-effort-text");
@@ -381,7 +424,13 @@ const elModeLatest = document.getElementById("mode-latest");
 const elLiveBanner = document.getElementById("live-banner");
 const elLiveBannerText = document.getElementById("live-banner-text");
 const elFeed = document.getElementById("feed");
+const elComposerInput = document.getElementById("composer-input");
+const elComposerSandbox = document.getElementById("composer-sandbox");
+const elComposerTarget = document.getElementById("composer-target");
+const elComposerSend = document.getElementById("composer-send");
+const elComposerSendLabel = document.getElementById("composer-send-label");
 const elThreadPopover = document.getElementById("thread-popover");
+const elNewThreadPopover = document.getElementById("new-thread-popover");
 const elConfigPopover = document.getElementById("config-popover");
 const elToast = document.getElementById("toast");
 
@@ -520,8 +569,10 @@ async function openHref(href, cwd) {
 function closePopovers() {
   state.openPopover = null;
   elThreadPopover.hidden = true;
+  elNewThreadPopover.hidden = true;
   elConfigPopover.hidden = true;
   elThreadTrigger.setAttribute("aria-expanded", "false");
+  elNewThreadBtn.setAttribute("aria-expanded", "false");
   elConfigTrigger.setAttribute("aria-expanded", "false");
 }
 
@@ -574,6 +625,8 @@ function renderThreadPopover() {
       }</span>
       `;
       btn.addEventListener("click", () => {
+        state.draftChannel = null;
+        state.sandboxOverride = "";
         state.selectedThread = th.name;
         state.lastSignature = "";
         closePopovers();
@@ -662,6 +715,110 @@ function renderConfigPopover() {
   elConfigPopover.appendChild(footer);
 }
 
+function defaultNewChannelName() {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `chat-${hh}${mm}`;
+}
+
+function renderNewThreadPopover() {
+  const L = t();
+  const workspaces = state.snapshot?.setup_info?.workspaces || [];
+  if (!state.newModalScope) {
+    state.newModalScope = workspaces.length > 0 ? workspaces[0].root_path : "__scratch__";
+  }
+
+  elNewThreadPopover.innerHTML = "";
+
+  const head = document.createElement("div");
+  head.className = "pop-section-title";
+  head.innerHTML = `<span>${escapeHtml(L.newChannelTitle)}</span>`;
+  elNewThreadPopover.appendChild(head);
+
+  const nameLbl = document.createElement("label");
+  nameLbl.className = "new-field-label";
+  nameLbl.textContent = L.newChannelName;
+  elNewThreadPopover.appendChild(nameLbl);
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "new-input";
+  nameInput.value = state.draftChannel?.name || defaultNewChannelName();
+  nameInput.maxLength = 48;
+  elNewThreadPopover.appendChild(nameInput);
+
+  const wsLbl = document.createElement("div");
+  wsLbl.className = "new-field-label";
+  wsLbl.textContent = L.newChannelScope;
+  elNewThreadPopover.appendChild(wsLbl);
+
+  const wsList = document.createElement("div");
+  wsList.className = "new-ws-list";
+
+  const addOption = (key, title, subtitle) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pop-item${state.newModalScope === key ? " selected" : ""}`;
+    btn.innerHTML = `
+      <span class="pop-item-main">
+        <span class="pop-item-title">${escapeHtml(title)}</span>
+        ${subtitle ? `<span class="pop-item-ws">${escapeHtml(subtitle)}</span>` : ""}
+      </span>
+      ${state.newModalScope === key ? SVG_CHECK : ""}
+    `;
+    btn.addEventListener("click", () => {
+      state.newModalScope = key;
+      renderNewThreadPopover();
+    });
+    wsList.appendChild(btn);
+  };
+
+  for (const ws of workspaces) {
+    addOption(ws.root_path, ws.workspace_name || ws.root_path, ws.root_path);
+  }
+  addOption("__scratch__", L.newChannelScratch, "");
+  elNewThreadPopover.appendChild(wsList);
+
+  const actions = document.createElement("div");
+  actions.className = "new-actions";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "new-cancel-btn";
+  cancelBtn.textContent = L.newChannelCancel;
+  cancelBtn.addEventListener("click", closePopovers);
+  actions.appendChild(cancelBtn);
+
+  const createBtn = document.createElement("button");
+  createBtn.type = "button";
+  createBtn.className = "send-btn";
+  createBtn.textContent = L.newChannelCreate;
+  createBtn.addEventListener("click", () => {
+    const rawName = nameInput.value.trim().replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, "-") || defaultNewChannelName();
+    const isScratch = state.newModalScope === "__scratch__";
+    const pickedWs = isScratch ? null : workspaces.find((w) => w.root_path === state.newModalScope);
+    state.draftChannel = {
+      name: rawName,
+      in_workspace: Boolean(pickedWs),
+      cwd: pickedWs ? pickedWs.root_path : "",
+      workspace_name: pickedWs ? pickedWs.workspace_name : "",
+      sandbox: pickedWs ? "workspace-write" : "read-only",
+    };
+    state.selectedThread = rawName;
+    state.sandboxOverride = state.draftChannel.sandbox;
+    state.lastSignature = "";
+    closePopovers();
+    render(true);
+    elComposerInput.focus();
+    showToast(L.newChannelReady(rawName));
+  });
+  actions.appendChild(createBtn);
+  elNewThreadPopover.appendChild(actions);
+
+  requestAnimationFrame(() => nameInput.select());
+}
+
 function togglePopover(kind) {
   if (state.openPopover === kind) {
     closePopovers();
@@ -674,6 +831,11 @@ function togglePopover(kind) {
     elThreadPopover.hidden = false;
     positionPopover(elThreadPopover, elThreadTrigger, false);
     elThreadTrigger.setAttribute("aria-expanded", "true");
+  } else if (kind === "new") {
+    renderNewThreadPopover();
+    elNewThreadPopover.hidden = false;
+    positionPopover(elNewThreadPopover, elNewThreadBtn, false);
+    elNewThreadBtn.setAttribute("aria-expanded", "true");
   } else if (kind === "config") {
     renderConfigPopover();
     elConfigPopover.hidden = false;
@@ -732,6 +894,142 @@ async function cancelRunningJob(jobId) {
   }
 }
 
+function resolveComposerContext(snap) {
+  const activeName = state.draftChannel?.name || state.selectedThread || snap?.selected_thread || "";
+  const existing = (snap?.threads || []).find((x) => x.name === activeName);
+  if (state.draftChannel && state.draftChannel.name === activeName && !existing) {
+    return {
+      isDraft: true,
+      thread: state.draftChannel.name,
+      in_workspace: state.draftChannel.in_workspace,
+      cwd: state.draftChannel.cwd,
+      workspace_name: state.draftChannel.workspace_name,
+      hasRunning: false,
+    };
+  }
+  if (existing) {
+    const jobs = snap?.jobs || [];
+    const hasRunning =
+      existing.running_count > 0 ||
+      jobs.some((j) => j.thread === existing.name && j.status === "running");
+    return {
+      isDraft: false,
+      thread: existing.name,
+      in_workspace: Boolean(existing.in_workspace),
+      cwd: existing.cwd || "",
+      workspace_name: existing.workspace_name || "",
+      hasRunning,
+    };
+  }
+  return {
+    isDraft: true,
+    thread: activeName || "default",
+    in_workspace: false,
+    cwd: "",
+    workspace_name: "",
+    hasRunning: false,
+  };
+}
+
+function renderComposer(snap) {
+  const L = t();
+  const ctx = resolveComposerContext(snap);
+  const canWrite = ctx.in_workspace;
+  const effectiveSandbox = canWrite
+    ? state.sandboxOverride === "read-only"
+      ? "read-only"
+      : "workspace-write"
+    : "read-only";
+
+  elNewThreadBtn.title = L.newChannelTooltip;
+  elComposerSandbox.textContent =
+    effectiveSandbox === "workspace-write" ? L.sandboxWrite : L.sandboxRead;
+  elComposerSandbox.className = `composer-pill ${
+    effectiveSandbox === "workspace-write" ? "is-write" : "is-readonly"
+  }`;
+  elComposerSandbox.disabled = !canWrite || state.sendingPrompt || ctx.hasRunning;
+  elComposerSandbox.title = canWrite ? L.sandboxToggleTip : L.sandboxLockedTip;
+
+  const targetText = ctx.workspace_name
+    ? ctx.workspace_name === ctx.thread
+      ? ctx.thread
+      : `${ctx.thread} · ${ctx.workspace_name}`
+    : `${ctx.thread} · ${L.readOnlyWs}`;
+  elComposerTarget.textContent = targetText;
+  elComposerTarget.title = ctx.cwd || targetText;
+
+  elComposerInput.placeholder = ctx.hasRunning
+    ? L.composerRunningPlaceholder
+    : L.composerPlaceholder;
+  elComposerInput.disabled = state.sendingPrompt;
+
+  const hasText = elComposerInput.value.trim().length > 0;
+  elComposerSend.disabled = state.sendingPrompt || ctx.hasRunning || !hasText;
+  elComposerSendLabel.textContent = state.sendingPrompt
+    ? L.sendingBtn
+    : ctx.hasRunning
+      ? L.runningBtn
+      : L.sendBtn;
+}
+
+function autoSizeComposer() {
+  elComposerInput.style.height = "auto";
+  elComposerInput.style.height = `${Math.min(120, Math.max(22, elComposerInput.scrollHeight))}px`;
+}
+
+async function sendDirectPrompt() {
+  if (state.sendingPrompt || state.mockMode) return;
+  const prompt = elComposerInput.value.trim();
+  if (!prompt) return;
+  const L = t();
+  const ctx = resolveComposerContext(state.snapshot);
+  if (ctx.hasRunning) return;
+
+  const effectiveSandbox = ctx.in_workspace
+    ? state.sandboxOverride === "read-only"
+      ? "read-only"
+      : "workspace-write"
+    : "read-only";
+
+  state.sendingPrompt = true;
+  renderComposer(state.snapshot);
+
+  try {
+    const args = {
+      prompt,
+      thread: ctx.thread,
+      sandbox: effectiveSandbox,
+    };
+    if (ctx.isDraft) {
+      args.new_session = true;
+      args.in_workspace = ctx.in_workspace;
+      if (ctx.in_workspace && ctx.cwd) args.cwd = ctx.cwd;
+    }
+
+    const res = await app.callServerTool({
+      name: "codex_live_send",
+      arguments: args,
+    });
+    if (res?.isError) {
+      const errMsg = res.content?.[0]?.text || "Unknown error";
+      showToast(L.sendErrToast(errMsg));
+      return;
+    }
+    elComposerInput.value = "";
+    autoSizeComposer();
+    state.selectedThread = res?.structuredContent?.thread || ctx.thread;
+    state.draftChannel = null;
+    state.lastSignature = "";
+    showToast(L.sentToast(state.selectedThread));
+    await pollState(true);
+  } catch (err) {
+    showToast(L.sendErrToast(err?.message || err));
+  } finally {
+    state.sendingPrompt = false;
+    renderComposer(state.snapshot);
+  }
+}
+
 function renderChrome(snap) {
   if (!snap) return;
   const L = t();
@@ -745,7 +1043,7 @@ function renderChrome(snap) {
   const hasRunning = Number(snap.running_count || 0) > 0;
   elDot.className = `brand-dot${hasRunning ? " running" : ""}`;
 
-  const activeThread = snap.selected_thread || state.selectedThread || "";
+  const activeThread = state.draftChannel?.name || snap.selected_thread || state.selectedThread || "";
   const curThreadObj = (snap.threads || []).find((x) => x.name === activeThread);
   elThreadLabel.textContent = curThreadObj
     ? `${curThreadObj.name} (${curThreadObj.job_count})`
@@ -818,7 +1116,11 @@ function renderChrome(snap) {
   elModeLatest.setAttribute("aria-selected", String(state.viewMode === "latest"));
   elAutoBtn.classList.toggle("active", state.autoPoll);
 
-  const allJobs = snap.jobs || [];
+  const allJobs =
+    state.draftChannel &&
+    !(snap.threads || []).some((x) => x.name === state.draftChannel.name)
+      ? []
+      : snap.jobs || [];
   const runningJob = [...allJobs].reverse().find((j) => j.status === "running");
   if (runningJob) {
     const elapsed = fmtDuration(runningJob.created_at, null);
@@ -833,6 +1135,8 @@ function renderChrome(snap) {
     elLiveBanner.classList.remove("is-dead");
     elLiveBanner.hidden = true;
   }
+
+  renderComposer(snap);
 }
 
 function computeSignature(snap) {
@@ -943,7 +1247,11 @@ function render(force = false, { preserveScroll = false } = {}) {
   if (!force && sig === state.lastSignature) return;
   state.lastSignature = sig;
 
-  const allJobs = snap.jobs || [];
+  const allJobs =
+    state.draftChannel &&
+    !(snap.threads || []).some((x) => x.name === state.draftChannel.name)
+      ? []
+      : snap.jobs || [];
   const prevScrollTop = elFeed.scrollTop;
   const stickBottom = !preserveScroll && isNearBottom(elFeed);
   const jobsToShow =
@@ -1748,9 +2056,39 @@ elThreadTrigger.addEventListener("click", (ev) => {
   togglePopover("thread");
 });
 
+elNewThreadBtn.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  togglePopover("new");
+});
+
 elConfigTrigger.addEventListener("click", (ev) => {
   ev.stopPropagation();
   togglePopover("config");
+});
+
+elComposerInput.addEventListener("input", () => {
+  autoSizeComposer();
+  renderComposer(state.snapshot);
+});
+
+elComposerInput.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+    ev.preventDefault();
+    sendDirectPrompt();
+  }
+});
+
+elComposerSandbox.addEventListener("click", () => {
+  const ctx = resolveComposerContext(state.snapshot);
+  if (!ctx.in_workspace) return;
+  const cur = state.sandboxOverride === "read-only" ? "read-only" : "workspace-write";
+  state.sandboxOverride = cur === "workspace-write" ? "read-only" : "workspace-write";
+  if (state.draftChannel) state.draftChannel.sandbox = state.sandboxOverride;
+  renderComposer(state.snapshot);
+});
+
+elComposerSend.addEventListener("click", () => {
+  sendDirectPrompt();
 });
 
 elLangBtn.addEventListener("click", () => {
@@ -1758,13 +2096,19 @@ elLangBtn.addEventListener("click", () => {
   state.langManual = true;
   state.lastSignature = "";
   if (state.openPopover === "thread") renderThreadPopover();
+  if (state.openPopover === "new") renderNewThreadPopover();
   if (state.openPopover === "config") renderConfigPopover();
   render(true, { preserveScroll: true });
 });
 
 document.addEventListener("click", (ev) => {
   if (!state.openPopover) return;
-  if (elThreadPopover.contains(ev.target) || elConfigPopover.contains(ev.target)) return;
+  if (
+    elThreadPopover.contains(ev.target) ||
+    elNewThreadPopover.contains(ev.target) ||
+    elConfigPopover.contains(ev.target)
+  )
+    return;
   closePopovers();
 });
 

@@ -37,6 +37,9 @@ const html = `<!doctype html>
           <span id="thread-label" class="trigger-text">Loading</span>
           <svg class="ico ico-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <button id="btn-new-thread" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="New Codex channel" aria-label="New channel">
+          <svg class="ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
       </div>
       <div class="topbar-right">
         <button id="config-trigger" class="trigger-btn trigger-config" type="button" aria-haspopup="dialog" aria-expanded="false" title="Default Codex model & reasoning effort">
@@ -71,10 +74,30 @@ const html = `<!doctype html>
     </div>
 
     <main id="feed" class="feed"></main>
+
+    <footer id="composer" class="composer">
+      <div class="composer-box">
+        <textarea id="composer-input" class="composer-input" rows="1" placeholder="Message Codex directly…" aria-label="Message Codex"></textarea>
+        <div class="composer-bar">
+          <div class="composer-left">
+            <button id="composer-sandbox" class="composer-pill" type="button" title="Toggle sandbox mode">Read-only</button>
+            <span id="composer-target" class="composer-target"></span>
+          </div>
+          <div class="composer-right">
+            <span class="composer-hint">Ctrl+Enter</span>
+            <button id="composer-send" class="send-btn" type="button" disabled>
+              <span id="composer-send-label">Send</span>
+              <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
   </div>
 
   <!-- Anchored fixed popovers (escape overflow containers cleanly) -->
   <div id="thread-popover" class="popover" role="listbox" hidden></div>
+  <div id="new-thread-popover" class="popover popover-new" role="dialog" aria-label="New channel" hidden></div>
   <div id="config-popover" class="popover popover-config" role="dialog" aria-label="Model & reasoning settings" hidden></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

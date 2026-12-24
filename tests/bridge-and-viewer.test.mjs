@@ -26,7 +26,10 @@ function fixture(t) {
     let prompt = "";
     for await (const chunk of process.stdin) prompt += chunk;
     console.log(JSON.stringify({type:"thread.started",thread_id:"mock-session"}));
-    if (prompt === "wait") setTimeout(() => {}, 12000);
+    if (prompt === "wait") {
+      console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",phase:"commentary",text:"Working"}}));
+      setTimeout(() => {}, 12000);
+    }
     else console.log(JSON.stringify({type:"item.completed",item:{
       type:"agent_message",text:JSON.stringify(process.argv.slice(2))
     }}));
@@ -167,14 +170,23 @@ test("Viewer handshake, missing DB, resource override and atomic config creation
   f.env.CODEX_HOME = path.join(f.home,"new");
   f.env.CODEX_BRIDGE_DATA_DIR = path.join(f.dir,"unused");
   const {rpc,call,tools} = await f.start("viewer",["--data-dir",f.data]);
-  assert.equal(tools.length,4);
+  assert.deepEqual(tools.map(x=>x.name).sort(), [
+    "codex_live_cancel_job","codex_live_send","codex_live_set_config","codex_live_state","open_codex_live"
+  ]);
+  const send = tools.find(x=>x.name==="codex_live_send");
+  assert.deepEqual(send._meta.ui.visibility,["app"]);
+  assert.deepEqual(send.inputSchema.required,["prompt"]);
   assert.deepEqual(tools.find(x=>x.name==="codex_live_cancel_job")._meta.ui.visibility,["app"]);
   const {resources} = await rpc("resources/list");
   assert.equal(resources[0].uri,"ui://codex-live/app.html");
   assert.equal((await rpc("resources/read",{uri:resources[0].uri})).contents[0].text,"<main>Mock app</main>");
   const state = await call("codex_live_state");
   assert.equal(state.db_missing,true);
-  assert.deepEqual(state.setup_info,{registered_workspaces_count:2,codex_config_exists:false,data_dir:f.data});
+  assert.deepEqual(state.setup_info,{registered_workspaces_count:2,codex_config_exists:false,data_dir:f.data,
+    workspaces:[
+      {workspace_name:"backend",root_path:f.cwd,source:"env"},
+      {workspace_name:"second",root_path:path.join(f.dir,"second"),source:"workspaces.json"}
+    ]});
   assert.ok(!fs.existsSync(f.dbPath));
   const config = path.join(f.env.CODEX_HOME,"config.toml");
   await call("codex_live_set_config",{model:"demo",reasoning_effort:"high"});
@@ -297,4 +309,108 @@ test("Native installer copies the release, refuses overwrite and supports force 
   for (const file of ["bridge/runtime.mjs","viewer/server.mjs","viewer/dist/app.html","plugin.json","README.md","LICENSE"]) {
     assert.ok(fs.readFileSync(path.join(root,file)).equals(fs.readFileSync(path.join(target,file))),file);
   }
+});
+
+async function waitForJob(client, job, predicate) {
+  let row;
+  for (let i = 0; i < 100; i++) {
+    const state = await client.call("codex_live_state", { thread:job.thread });
+    row = state.jobs.find(j => j.job_id === job.job_id);
+    if (row && predicate(row)) return row;
+    await delay(40);
+  }
+  assert.fail("Job did not reach expected state: " + json(row));
+}
+
+test("Sidebar bootstraps the shared database, streams scratch output and cancels locally", async t => {
+  const f = fixture(t);
+  const viewer = await f.start("viewer");
+  const send = (args,error) => viewer.call("codex_live_send",args,error);
+  assert.equal((await viewer.call("codex_live_state")).db_missing,true);
+  assert.equal(fs.existsSync(f.dbPath),false);
+  await send({ prompt:" " },/prompt is required/);
+  await send({ prompt:"bad", sandbox:"workspace-write" },/read-only/);
+  await send({ prompt:"bad", in_workspace:false, cwd:f.cwd },/scratch/);
+  await send({ prompt:"bad", in_workspace:true, cwd:f.home },/outside all registered/);
+  const job = await send({prompt:"wait",model:"demo",reasoning_effort:"high"});
+  assert.deepEqual(job,{
+    ok:true,job_id:job.job_id,thread:"default",status:"running",cwd:path.join(f.data,"scratch-non-workspace"),
+    in_workspace:false,workspace_name:null,sandbox:"read-only",effective_model:"demo",effective_reasoning_effort:"high",
+  });
+  const row = await waitForJob(viewer,job,j=>j.commentaries[0]?.text==="Working");
+  assert.equal(row.status,"running");
+  assert.equal(row.log_path,path.join(f.data,"jobs",job.job_id+".jsonl"));
+  const db = new DatabaseSync(f.dbPath,{readOnly:true});
+  try {
+    assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode,"wal");
+    assert.equal(db.prepare("SELECT content FROM messages").get().content,"wait");
+    assert.equal(db.prepare("SELECT codex_thread_id FROM threads").get().codex_thread_id,"mock-session");
+    assert.equal(db.prepare("SELECT job_id FROM jobs").get().job_id,job.job_id);
+  } finally { db.close(); }
+  assert.match(fs.readFileSync(path.join(f.data,"transcripts/default.md"),"utf8"),/wait/);
+  await send({prompt:"collision",new_session:true},/Thread 'default' already has a running job\. Stop it or wait for completion before sending another message\./);
+  const cancelled = await viewer.call("codex_live_cancel_job",{job_id:job.job_id});
+  assert.equal(cancelled.killed,true);
+  await delay(200);
+  assert.equal((await viewer.call("codex_live_state")).jobs[0].status,"cancelled");
+  await send({prompt:"bad",sandbox:"workspace-write"},/read-only/);
+});
+
+test("Workspace sends resume the saved session, enforce boundaries and recover dead jobs", async t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.config,'model = "base"\nmodel_reasoning_effort = "medium"\n');
+  const v = await f.start("viewer");
+  const send = (args,error) => v.call("codex_live_send",{thread:"work",prompt:"hello",...args},error);
+  const first = await send({new_session:true,in_workspace:true,cwd:f.cwd});
+  assert.equal(first.sandbox,"workspace-write");
+  assert.equal(first.workspace_name,"backend");
+  assert.equal(first.effective_model,"base");
+  assert.equal(first.effective_reasoning_effort,"medium");
+  const completed = await waitForJob(v,first,j=>j.status==="completed");
+  assert.equal(JSON.parse(completed.reply)[0],"exec");
+  assert.match(fs.readFileSync(path.join(f.data,"transcripts/work.md"),"utf8"),/reply:/);
+  await send({cwd:f.home},/cwd mismatch/);
+  await send({in_workspace:false},/workspace mismatch/);
+  const db = new DatabaseSync(f.dbPath);
+  db.prepare("UPDATE jobs SET pid=0,status='running' WHERE job_id=?").run(first.job_id);
+  db.close();
+  const next = await send({sandbox:"read-only",model:"custom",reasoning_effort:"low"});
+  assert.equal(next.sandbox,"read-only");
+  assert.equal(next.cwd,f.cwd);
+  assert.equal(next.in_workspace,true);
+  assert.equal(next.workspace_name,"backend");
+  const args = JSON.parse((await waitForJob(v,next,j=>j.status==="completed")).reply);
+  assert.deepEqual(args.slice(0,2),["exec","resume"]);
+  assert.ok(args.includes("mock-session"));
+  assert.ok(args.includes('sandbox_mode="read-only"'));
+  assert.ok(args.includes('model_reasoning_effort="low"'));
+  assert.equal(args[args.indexOf("-m")+1],"custom");
+  assert.equal((await v.call("codex_live_state",{thread:"work"})).jobs.find(j=>j.job_id===first.job_id).status,"interrupted");
+  const bridge = await f.start("bridge");
+  const fresh = await send({new_session:true,in_workspace:false});
+  assert.equal(fresh.sandbox,"read-only");
+  assert.equal(fresh.cwd,path.join(f.data,"scratch-non-workspace"));
+  const freshRow = await waitForJob(v,fresh,j=>j.status==="completed");
+  assert.ok(!JSON.parse(freshRow.reply).includes("resume"));
+  const live = await send({prompt:"wait"});
+  const stopped = await bridge.call("codex_job_status",{job_id:live.job_id,cancel:true});
+  assert.equal(stopped.killed,true);
+  await delay(200);
+  assert.equal((await bridge.call("codex_job_status",{job_id:live.job_id})).status,"cancelled");
+});
+
+test("Independent MCP writers admit only one simultaneous send per channel", async t => {
+  const f = fixture(t);
+  const v = await f.start("viewer");
+  const b = await f.start("bridge");
+  const args = {thread:"race",prompt:"wait",in_workspace:false};
+  const results = await Promise.all([
+    v.rpc("tools/call",{name:"codex_live_send",arguments:args}),
+    b.rpc("tools/call",{name:"codex_ask",arguments:{...args,mode:"async"}}),
+  ]);
+  const state = await v.call("codex_live_state");
+  for (const job of state.jobs) await v.call("codex_live_cancel_job",{job_id:job.job_id});
+  assert.equal(state.jobs.length,1);
+  assert.equal(results.filter(r=>r.isError).length,1);
+  assert.match(results.find(r=>r.isError).content[0].text,/already has a running job/);
 });

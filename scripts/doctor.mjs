@@ -84,7 +84,7 @@ await check("Isolated smoke tests", async () => {
       "codex_ask", "codex_sessions", "codex_read_thread", "codex_job_status", "codex_bind_session",
     ]));
     await check("Viewer", () => smoke("viewer", dir, [
-      "open_codex_live", "codex_live_state", "codex_live_cancel_job", "codex_live_set_config",
+      "open_codex_live", "codex_live_state", "codex_live_cancel_job", "codex_live_set_config", "codex_live_send",
     ]));
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
   return "finished";

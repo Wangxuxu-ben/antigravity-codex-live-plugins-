@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import {
   DatabaseSync, CODEX_HOME, CONFIG as CODEX_CONFIG_PATH, EFFORTS, defaults as readCodexConfig,
-  dataDir, readRegisteredWorkspaces, workspaceFor, pathKey, requestCancellation, isPidAlive,
+  createDispatcher, dataDir, readRegisteredWorkspaces, workspaceFor, pathKey, requestCancellation, isPidAlive,
 } from "../bridge/runtime.mjs";
 
 const { values } = parseArgs({ options: { "data-dir": { type: "string" } } });
@@ -786,6 +786,7 @@ function readBridgeSnapshot({ thread = "", job_id = "", limit = 15, compact = fa
   const roots = readRegisteredWorkspaces(DATA_DIR);
   const setup_info = {
     registered_workspaces_count: roots.length,
+    workspaces: roots.map(({ workspace_name, root_path, source }) => ({ workspace_name, root_path, source })),
     codex_config_exists: fs.existsSync(CODEX_CONFIG_PATH),
     data_dir: DATA_DIR,
   };
@@ -1033,13 +1034,21 @@ function readBridgeSnapshot({ thread = "", job_id = "", limit = 15, compact = fa
   }
 }
 
+let writer;
+function dispatcher() {
+  return writer ??= createDispatcher(DATA_DIR);
+}
+
+function sendJob(args) {
+  const { started, effective, thread } = dispatcher().dispatch(args, { fromViewer: true });
+  const { jobId, wsInfo, effectiveSandbox } = started;
+  return { ok: true, job_id: jobId, thread, status: "running", ...wsInfo, sandbox: effectiveSandbox, ...effective };
+}
+
 async function cancelRecordedJob(id) {
   if (!fs.existsSync(DB_PATH)) throw new Error("Bridge database not found.");
-  const db = new DatabaseSync(DB_PATH);
-  try {
-    db.exec("PRAGMA busy_timeout=5000");
-    return await requestCancellation(db, DATA_DIR, id);
-  } finally { db.close(); }
+  const { db, activeJobs } = dispatcher();
+  return requestCancellation(db, DATA_DIR, id, activeJobs.get(id)?.child);
 }
 
 const TOOLS = [
@@ -1090,6 +1099,24 @@ const TOOLS = [
         visibility: ["app"],
       },
     },
+  },
+  {
+    name: "codex_live_send",
+    description: "Send a message to a channel or start a new workspace or read-only scratch session.",
+    inputSchema: {
+      type: "object", required: ["prompt"], additionalProperties: false,
+      properties: {
+        prompt: { type: "string", minLength: 1 },
+        thread: { type: "string", default: "default" },
+        new_session: { type: "boolean", default: false },
+        in_workspace: { type: "boolean" },
+        cwd: { type: "string" },
+        sandbox: { type: "string", enum: ["workspace-write", "read-only"] },
+        model: { type: "string" },
+        reasoning_effort: { type: "string", enum: EFFORTS },
+      },
+    },
+    _meta: { ui: { visibility: ["app"] } },
   },
   {
     name: "codex_live_cancel_job",
@@ -1278,6 +1305,15 @@ async function handleMessage(msg) {
             },
           });
         }
+        return;
+      }
+
+      if (toolName === "codex_live_send") {
+        const result = sendJob(toolArgs);
+        if (hasId) sendJson({ jsonrpc: "2.0", id, result: {
+          structuredContent: result, isError: false,
+          content: [{ type: "text", text: "Started Codex job " + result.job_id + " on " + result.thread + "." }],
+        }});
         return;
       }
 

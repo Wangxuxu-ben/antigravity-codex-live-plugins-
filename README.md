@@ -59,7 +59,8 @@ Most developers today bounce between two great models — **Gemini in Antigravit
 ## Key Features
 
 - **Single Self-Contained Antigravity Plugin:** Bundles the MCP bridge (`bridge/server.mjs`), the live MCP App side pane (`viewer/server.mjs` + pre-built `dist/app.html`), and clean collaboration rules (`rules/AGENTS.md`) — uses `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` with zero hardcoded paths.
-- **Reply-First Live Side Pane (MCP App):**
+- **Reply-First Live Side Pane (MCP App) + Direct Chat Composer:**
+  - **Talk Directly to Codex Inside the Side Pane:** Built-in bottom composer (`Ctrl+Enter` / `Cmd+Enter`) with sandbox toggle (`Workspace write` / `Read-only`) and `+ New` channel creator (pick a registered workspace or read-only scratch). Works smoothly even if Antigravity's own model hits a quota cooldown, and every turn syncs to `bridge.db` so Antigravity can review it anytime.
   - Chronological process timeline interleaving **Codex commentary**, **grouped shell commands** (with exit codes & full stdout/stderr on click), **clickable file changes**, and **final Markdown replies**.
   - Live **PID health heartbeat**, **latest output snapshot**, and one-click **Stop** button for running jobs.
   - **Live Telemetry Bar:** Reads local Codex rollout telemetry to display **5h remaining**, **7d weekly remaining**, and **active context window %** — plus one-click switching of Codex's default **model** and **reasoning effort** (`low` / `medium` / `high` / `xhigh`, writing cleanly to `~/.codex/config.toml`).
@@ -179,6 +180,7 @@ Workspaces are merged automatically from three sources — pick whichever fits y
 | `codex_live_state` | App-only | Read-only live snapshot polling for the side pane. |
 | `codex_live_set_config` | App-only | Updates default `model` & `model_reasoning_effort` in `~/.codex/config.toml`. |
 | `codex_live_cancel_job` | App-only | Safely stops a running job recorded in `bridge.db`. |
+| `codex_live_send` | App-only | Dispatches a direct prompt to local `codex exec` / `resume` from the side pane composer (with workspace & concurrent-run guardrails). |
 
 ---
 

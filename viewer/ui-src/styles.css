@@ -1729,11 +1729,233 @@ body {
   border-color: var(--border-subtle);
 }
 
+/* Raycast / Warp Direct Composer Dock */
+.composer {
+  flex-shrink: 0;
+  padding: 8px 10px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 7px;
+  border-radius: 9px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+
+.composer-box:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+
+.composer-input {
+  width: 100%;
+  min-height: 22px;
+  max-height: 120px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 12.6px;
+  line-height: 1.5;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+}
+
+.composer-input::placeholder {
+  color: var(--fg-dim);
+}
+
+.composer-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer-left,
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-right {
+  flex-shrink: 0;
+}
+
+.composer-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s var(--ease), color 0.12s var(--ease), border-color 0.12s var(--ease);
+}
+
+.composer-pill:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--border);
+  background: var(--bg-active);
+}
+
+.composer-pill.is-write {
+  color: var(--fg);
+  border-color: var(--border);
+}
+
+.composer-pill.is-readonly {
+  color: var(--fg-muted);
+}
+
+.composer-pill:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.composer-target {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-hint {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--fg-dim);
+}
+
+.send-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--fg);
+  color: var(--bg);
+  font-family: var(--font);
+  font-size: 11.4px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.12s var(--ease), transform 0.12s var(--ease);
+}
+
+.send-btn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.send-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.send-btn:disabled {
+  background: var(--bg-hover);
+  color: var(--fg-dim);
+  border-color: var(--border-subtle);
+  cursor: not-allowed;
+}
+
+/* New Channel Popover */
+.popover-new {
+  width: min(296px, calc(100vw - 16px));
+  padding: 10px;
+  transform-origin: top left;
+}
+
+.new-field-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  margin: 0 0 5px 2px;
+}
+
+.new-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 11.8px;
+  outline: none;
+  margin-bottom: 9px;
+}
+
+.new-input:focus {
+  border-color: var(--border-strong);
+}
+
+.new-ws-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 165px;
+  overflow-y: auto;
+  margin-bottom: 9px;
+}
+
+.new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.new-cancel-btn {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.new-cancel-btn:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
 /* Toast */
 .toast {
   position: fixed;
   right: 12px;
-  bottom: 12px;
+  bottom: 92px;
   z-index: 1100;
   background: var(--bg-elev);
   color: var(--fg);
