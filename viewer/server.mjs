@@ -167,11 +167,12 @@ function readTailUtf8(filePath, maxBytes = 96 * 1024) {
 
 function listRecentRolloutFiles(maxFiles = 20) {
   const now = Date.now();
-  if (now - recentRolloutListCache.ts < 12000 && recentRolloutListCache.files.length > 0) {
+  if (now - recentRolloutListCache.ts < 2500 && recentRolloutListCache.files.length > 0) {
     return recentRolloutListCache.files.slice(0, maxFiles);
   }
   if (!fs.existsSync(CODEX_SESSIONS_DIR)) return [];
   const candidates = [];
+  const scanCap = Math.max(160, maxFiles * 4);
   try {
     const years = fs
       .readdirSync(CODEX_SESSIONS_DIR, { withFileTypes: true })
@@ -215,17 +216,17 @@ function listRecentRolloutFiles(maxFiles = 20) {
               return { path: full, name: f.name, mtimeMs, size };
             });
           candidates.push(...files);
-          if (candidates.length >= maxFiles * 2) break;
+          if (candidates.length >= scanCap) break;
         }
-        if (candidates.length >= maxFiles * 2) break;
+        if (candidates.length >= scanCap) break;
       }
-      if (candidates.length >= maxFiles * 2) break;
+      if (candidates.length >= scanCap) break;
     }
   } catch {
     return [];
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  recentRolloutListCache = { ts: now, files: candidates.slice(0, 40) };
+  recentRolloutListCache = { ts: now, files: candidates.slice(0, 60) };
   return recentRolloutListCache.files.slice(0, maxFiles);
 }
 
@@ -358,63 +359,59 @@ function readRolloutEnrichment(codexThreadId) {
 }
 
 function readCodexQuota(activeCodexThreadId = "") {
-  const files = listRecentRolloutFiles(20);
-  let rateLimits = null;
-  let sampledAt = "";
+  const files = listRecentRolloutFiles(25);
+  const nowMs = Date.now();
+  let bestRateLimits = null;
+  let bestSampledAt = "";
+  let bestSampleMs = -1;
   let context = null;
 
   for (const f of files) {
-    if (!rateLimits) {
-      const evt = parseLatestTokenEventFromRollout(f.path);
-      if (evt?.rate_limits) {
-        rateLimits = evt.rate_limits;
-        sampledAt = evt.timestamp || "";
-      }
-      if (activeCodexThreadId && f.name.includes(activeCodexThreadId) && evt?.info?.last_token_usage) {
-        const used = Number(evt.info.last_token_usage.total_tokens || 0);
-        const win = Number(evt.info.model_context_window || 0);
-        if (win > 0) {
-          context = {
-            used_tokens: used,
-            window_tokens: win,
-            used_percent: Math.min(100, Math.round((used / win) * 1000) / 10),
-          };
-        }
-      }
-    } else if (activeCodexThreadId && !context && f.name.includes(activeCodexThreadId)) {
-      const evt = parseLatestTokenEventFromRollout(f.path);
-      if (evt?.info?.last_token_usage) {
-        const used = Number(evt.info.last_token_usage.total_tokens || 0);
-        const win = Number(evt.info.model_context_window || 0);
-        if (win > 0) {
-          context = {
-            used_tokens: used,
-            window_tokens: win,
-            used_percent: Math.min(100, Math.round((used / win) * 1000) / 10),
-          };
-        }
+    const evt = parseLatestTokenEventFromRollout(f.path);
+    if (evt?.rate_limits) {
+      const parsedMs = evt.timestamp ? Date.parse(evt.timestamp) : NaN;
+      const sampleMs = Number.isNaN(parsedMs) ? f.mtimeMs || 0 : parsedMs;
+      if (sampleMs > bestSampleMs) {
+        bestSampleMs = sampleMs;
+        bestRateLimits = evt.rate_limits;
+        bestSampledAt = evt.timestamp || (f.mtimeMs ? new Date(f.mtimeMs).toISOString() : "");
       }
     }
-    if (rateLimits && (!activeCodexThreadId || context)) break;
+    if (activeCodexThreadId && !context && f.name.includes(activeCodexThreadId) && evt?.info?.last_token_usage) {
+      const used = Number(evt.info.last_token_usage.total_tokens || 0);
+      const win = Number(evt.info.model_context_window || 0);
+      if (win > 0) {
+        context = {
+          used_tokens: used,
+          window_tokens: win,
+          used_percent: Math.min(100, Math.round((used / win) * 1000) / 10),
+        };
+      }
+    }
   }
 
   const fmtBucket = (b) => {
     if (!b || typeof b.used_percent !== "number") return null;
-    const used = Math.max(0, Math.min(100, Math.round(b.used_percent * 10) / 10));
+    const rawUsed = Math.max(0, Math.min(100, Math.round(b.used_percent * 10) / 10));
+    const resetsAt = b.resets_at ? Number(b.resets_at) : null;
+    const resetElapsed = Boolean(resetsAt && resetsAt * 1000 <= nowMs);
+    const used = resetElapsed ? 0 : rawUsed;
     return {
       used_percent: used,
       remaining_percent: Math.max(0, Math.round((100 - used) * 10) / 10),
+      last_sampled_used_percent: rawUsed,
+      reset_elapsed: resetElapsed,
       window_minutes: Number(b.window_minutes || 0),
-      resets_at: b.resets_at ? Number(b.resets_at) : null,
+      resets_at: resetsAt,
     };
   };
 
   return {
-    available: Boolean(rateLimits),
-    plan_type: rateLimits?.plan_type || "",
-    primary: fmtBucket(rateLimits?.primary),
-    secondary: fmtBucket(rateLimits?.secondary),
-    sampled_at: sampledAt,
+    available: Boolean(bestRateLimits),
+    plan_type: bestRateLimits?.plan_type || "",
+    primary: fmtBucket(bestRateLimits?.primary),
+    secondary: fmtBucket(bestRateLimits?.secondary),
+    sampled_at: bestSampledAt,
     context,
   };
 }
@@ -489,6 +486,14 @@ function isConfigWarningText(msg) {
   return /ignoring \d+ unrecognized configuration setting/i.test(msg);
 }
 
+function isBenignStderrLine(line) {
+  if (!line) return false;
+  return (
+    /ignoring \d+ unrecognized configuration setting/i.test(line) ||
+    /codex_memories_write::.*Phase 2 no changes/i.test(line)
+  );
+}
+
 function parseJobLog(logPath) {
   const emptyResult = {
     commentaries: [],
@@ -557,8 +562,18 @@ function parseJobLog(logPath) {
 
   const flushStderr = () => {
     if (stderrBuf.length === 0) return;
-    const text = stderrBuf.join("\n").trim();
+    const errLines = [];
+    for (const rawLine of stderrBuf) {
+      const trimmedLine = rawLine.trim();
+      if (!trimmedLine) continue;
+      if (isBenignStderrLine(trimmedLine)) {
+        result.warnings.push(trimmedLine);
+      } else {
+        errLines.push(rawLine);
+      }
+    }
     stderrBuf = [];
+    const text = errLines.join("\n").trim();
     if (!text) return;
     result.errors.push(text);
     rawTimeline.push({

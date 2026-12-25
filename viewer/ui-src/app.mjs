@@ -79,10 +79,14 @@ const I18N = {
     q5hLabel: "5h",
     q7dLabel: "7d",
     qCtxLabel: "CTX",
-    q5hTip: (used, rem, reset) =>
-      `5-hour window: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}`,
-    q7dTip: (used, rem, reset) =>
-      `7-day weekly quota: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}`,
+    q5hTip: (used, rem, reset, sampled, resetElapsed) =>
+      resetElapsed
+        ? `5-hour window has reset (100% available; previous sample ${sampled || "earlier"})`
+        : `5-hour window: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · sampled ${sampled}` : ""}`,
+    q7dTip: (used, rem, reset, sampled, resetElapsed) =>
+      resetElapsed
+        ? `7-day weekly quota has reset (100% available; previous sample ${sampled || "earlier"})`
+        : `7-day weekly quota: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · sampled ${sampled}` : ""}`,
     qCtxTip: (u, w, pct) =>
       `Active Codex context window: ${u} / ${w} tokens (${pct}%)`,
     dbMissing: "Bridge DB not initialized yet",
@@ -227,10 +231,14 @@ const I18N = {
     q5hLabel: "5h",
     q7dLabel: "7d",
     qCtxLabel: "CTX",
-    q5hTip: (used, rem, reset) =>
-      `5 小时窗口额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}`,
-    q7dTip: (used, rem, reset) =>
-      `7 天周额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}`,
+    q5hTip: (used, rem, reset, sampled, resetElapsed) =>
+      resetElapsed
+        ? `5 小时窗口已重置（预计剩余 100%；上次采样 ${sampled || "较早"}）`
+        : `5 小时窗口额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · 采样于 ${sampled}` : ""}`,
+    q7dTip: (used, rem, reset, sampled, resetElapsed) =>
+      resetElapsed
+        ? `7 天周额度已重置（预计剩余 100%；上次采样 ${sampled || "较早"}）`
+        : `7 天周额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · 采样于 ${sampled}` : ""}`,
     qCtxTip: (u, w, pct) =>
       `当前 Codex 会话上下文占用：${u} / ${w} tokens（${pct}%）`,
     dbMissing: "桥接数据库尚未初始化",
@@ -1060,10 +1068,17 @@ function renderChrome(snap) {
   const parts = [];
   const barClass = (rem) => (rem <= 15 ? "danger" : rem <= 35 ? "warn" : "");
 
+  const sampledStr = quota?.sampled_at ? fmtTime(quota.sampled_at) : "";
   if (quota?.primary) {
     const rem = Math.round(quota.primary.remaining_percent);
     const resetStr = fmtResetTime(quota.primary.resets_at);
-    const tip = L.q5hTip(quota.primary.used_percent, quota.primary.remaining_percent, resetStr);
+    const tip = L.q5hTip(
+      quota.primary.used_percent,
+      quota.primary.remaining_percent,
+      resetStr,
+      sampledStr,
+      Boolean(quota.primary.reset_elapsed)
+    );
     parts.push(`
       <span class="q-metric" title="${escapeHtml(tip)}">
         <span class="q-label">${escapeHtml(L.q5hLabel)}</span>
@@ -1075,7 +1090,13 @@ function renderChrome(snap) {
   if (quota?.secondary) {
     const rem = Math.round(quota.secondary.remaining_percent);
     const resetStr = fmtResetTime(quota.secondary.resets_at);
-    const tip = L.q7dTip(quota.secondary.used_percent, quota.secondary.remaining_percent, resetStr);
+    const tip = L.q7dTip(
+      quota.secondary.used_percent,
+      quota.secondary.remaining_percent,
+      resetStr,
+      sampledStr,
+      Boolean(quota.secondary.reset_elapsed)
+    );
     parts.push(`
       <span class="q-metric" title="${escapeHtml(tip)}">
         <span class="q-label">${escapeHtml(L.q7dLabel)}</span>
@@ -1145,6 +1166,14 @@ function computeSignature(snap) {
     l: state.lang,
     t: snap.selected_thread,
     m: state.viewMode,
+    q: [
+      snap.quota?.primary?.remaining_percent ?? null,
+      snap.quota?.primary?.reset_elapsed ?? false,
+      snap.quota?.secondary?.remaining_percent ?? null,
+      snap.quota?.secondary?.reset_elapsed ?? false,
+      snap.quota?.context?.used_percent ?? null,
+      snap.quota?.sampled_at || "",
+    ],
     th: (snap.threads || []).map((x) => [x.name, x.running_count, x.job_count, x.workspace_name]),
     j: (snap.jobs || []).map((j) => [
       j.job_id,

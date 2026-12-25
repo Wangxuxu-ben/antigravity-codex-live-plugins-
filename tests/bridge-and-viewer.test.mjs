@@ -414,3 +414,76 @@ test("Independent MCP writers admit only one simultaneous send per channel", asy
   assert.equal(results.filter(r=>r.isError).length,1);
   assert.match(results.find(r=>r.isError).content[0].text,/already has a running job/);
 });
+
+test("Quota picks newest timestamp, resets expired buckets, and filters benign stderr", async t => {
+  const f = fixture(t);
+  const sessDir = path.join(f.home, "sessions", "2026", "12", "25");
+  fs.mkdirSync(sessDir, { recursive: true });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const newerEventFile = path.join(sessDir, "rollout-newer-event.jsonl");
+  const olderEventTouchedLater = path.join(sessDir, "rollout-older-event.jsonl");
+  fs.writeFileSync(
+    newerEventFile,
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: new Date(Date.now() - 10_000).toISOString(),
+      payload: {
+        type: "token_count",
+        rate_limits: {
+          plan_type: "plus",
+          primary: { used_percent: 82, window_minutes: 300, resets_at: nowSec - 60 },
+          secondary: { used_percent: 25, window_minutes: 10080, resets_at: nowSec + 86400 },
+        },
+      },
+    }) + "\n"
+  );
+  // Write older timestamp event AFTER newerEventFile so its mtime is newer
+  await delay(30);
+  fs.writeFileSync(
+    olderEventTouchedLater,
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: new Date(Date.now() - 3_600_000).toISOString(),
+      payload: {
+        type: "token_count",
+        rate_limits: {
+          plan_type: "plus",
+          primary: { used_percent: 90, window_minutes: 300, resets_at: nowSec + 3600 },
+          secondary: { used_percent: 90, window_minutes: 10080, resets_at: nowSec + 86400 },
+        },
+      },
+    }) + "\n"
+  );
+
+  // Seed a DB job with a benign codex_memories_write stderr line
+  fs.mkdirSync(path.join(f.data, "jobs"), { recursive: true });
+  const logPath = path.join(f.data, "jobs", "job_stderr.jsonl");
+  fs.writeFileSync(
+    logPath,
+    "[STDERR] 2026-12-25T07:00:06.321349Z ERROR codex_memories_write::phase2: Phase 2 no changes\n"
+  );
+  const b = await f.start("bridge");
+  await b.call("codex_sessions");
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(f.data, "bridge.db"));
+  const ts = new Date().toISOString();
+  db.prepare("INSERT INTO threads (name, cwd, in_workspace, updated_at) VALUES (?, ?, 0, ?)").run("qtest", f.data, ts);
+  db.prepare(
+    "INSERT INTO jobs (job_id, thread, cwd, sandbox, status, prompt, reply, log_path, created_at, updated_at) VALUES (?, ?, ?, 'read-only', 'completed', 'hi', 'ok', ?, ?, ?)"
+  ).run("job_stderr", "qtest", f.data, logPath, ts, ts);
+  db.close();
+
+  const v = await f.start("viewer");
+  const snap = await v.call("codex_live_state", { thread: "qtest" });
+  // Picked newerEventFile (7d=25% used => 75% rem), NOT olderEventTouchedLater (7d=90% used)
+  assert.equal(snap.quota.secondary.remaining_percent, 75);
+  assert.equal(snap.quota.secondary.reset_elapsed, false);
+  // Primary bucket reset_at is in the past => auto-reset to 100% remaining
+  assert.equal(snap.quota.primary.remaining_percent, 100);
+  assert.equal(snap.quota.primary.reset_elapsed, true);
+  // Benign stderr line went to log_warnings, NOT log_errors or error timeline block
+  const job = snap.jobs[0];
+  assert.equal(job.log_errors.length, 0);
+  assert.equal(job.log_warnings.length, 1);
+  assert.equal(job.timeline.filter(ev => ev.kind === "error").length, 0);
+});
