@@ -79,14 +79,14 @@ const I18N = {
     q5hLabel: "5h",
     q7dLabel: "7d",
     qCtxLabel: "CTX",
-    q5hTip: (used, rem, reset, sampled, resetElapsed) =>
+    q5hTip: (used, rem, reset, sampled, resetElapsed, isLive) =>
       resetElapsed
         ? `5-hour window has reset (100% available; previous sample ${sampled || "earlier"})`
-        : `5-hour window: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · sampled ${sampled}` : ""}`,
-    q7dTip: (used, rem, reset, sampled, resetElapsed) =>
+        : `5-hour window: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · ${isLive ? "Live" : "Log"} ${sampled}` : ""}`,
+    q7dTip: (used, rem, reset, sampled, resetElapsed, isLive) =>
       resetElapsed
         ? `7-day weekly quota has reset (100% available; previous sample ${sampled || "earlier"})`
-        : `7-day weekly quota: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · sampled ${sampled}` : ""}`,
+        : `7-day weekly quota: ${used}% used, ${rem}% remaining${reset ? ` (resets ${reset})` : ""}${sampled ? ` · ${isLive ? "Live" : "Log"} ${sampled}` : ""}`,
     qCtxTip: (u, w, pct) =>
       `Active Codex context window: ${u} / ${w} tokens (${pct}%)`,
     dbMissing: "Bridge DB not initialized yet",
@@ -231,14 +231,14 @@ const I18N = {
     q5hLabel: "5h",
     q7dLabel: "7d",
     qCtxLabel: "CTX",
-    q5hTip: (used, rem, reset, sampled, resetElapsed) =>
+    q5hTip: (used, rem, reset, sampled, resetElapsed, isLive) =>
       resetElapsed
         ? `5 小时窗口已重置（预计剩余 100%；上次采样 ${sampled || "较早"}）`
-        : `5 小时窗口额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · 采样于 ${sampled}` : ""}`,
-    q7dTip: (used, rem, reset, sampled, resetElapsed) =>
+        : `5 小时窗口额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · ${isLive ? "实时查询" : "本地日志"} ${sampled}` : ""}`,
+    q7dTip: (used, rem, reset, sampled, resetElapsed, isLive) =>
       resetElapsed
         ? `7 天周额度已重置（预计剩余 100%；上次采样 ${sampled || "较早"}）`
-        : `7 天周额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · 采样于 ${sampled}` : ""}`,
+        : `7 天周额度：已用 ${used}%，剩余 ${rem}%${reset ? `（${reset} 重置）` : ""}${sampled ? ` · ${isLive ? "实时查询" : "本地日志"} ${sampled}` : ""}`,
     qCtxTip: (u, w, pct) =>
       `当前 Codex 会话上下文占用：${u} / ${w} tokens（${pct}%）`,
     dbMissing: "桥接数据库尚未初始化",
@@ -1069,6 +1069,7 @@ function renderChrome(snap) {
   const barClass = (rem) => (rem <= 15 ? "danger" : rem <= 35 ? "warn" : "");
 
   const sampledStr = quota?.sampled_at ? fmtTime(quota.sampled_at) : "";
+  const isLiveQuota = quota?.source === "live";
   if (quota?.primary) {
     const rem = Math.round(quota.primary.remaining_percent);
     const resetStr = fmtResetTime(quota.primary.resets_at);
@@ -1077,7 +1078,8 @@ function renderChrome(snap) {
       quota.primary.remaining_percent,
       resetStr,
       sampledStr,
-      Boolean(quota.primary.reset_elapsed)
+      Boolean(quota.primary.reset_elapsed),
+      isLiveQuota
     );
     parts.push(`
       <span class="q-metric" title="${escapeHtml(tip)}">
@@ -1095,7 +1097,8 @@ function renderChrome(snap) {
       quota.secondary.remaining_percent,
       resetStr,
       sampledStr,
-      Boolean(quota.secondary.reset_elapsed)
+      Boolean(quota.secondary.reset_elapsed),
+      isLiveQuota
     );
     parts.push(`
       <span class="q-metric" title="${escapeHtml(tip)}">
@@ -2046,16 +2049,18 @@ function render(force = false, { preserveScroll = false } = {}) {
   }
 }
 
-async function pollState(forceRender = false) {
+async function pollState(forceRender = false, { refreshQuota = false } = {}) {
   if (state.polling || state.mockMode) return;
   state.polling = true;
   try {
+    const args = {
+      thread: state.selectedThread || "",
+      limit: 15,
+    };
+    if (refreshQuota) args.refresh_quota = true;
     const res = await app.callServerTool({
       name: "codex_live_state",
-      arguments: {
-        thread: state.selectedThread || "",
-        limit: 15,
-      },
+      arguments: args,
     });
     if (res?.structuredContent) {
       state.snapshot = res.structuredContent;
@@ -2175,7 +2180,7 @@ elRefreshBtn.addEventListener("click", () => {
   elRefreshBtn.classList.remove("spinning");
   void elRefreshBtn.offsetWidth;
   elRefreshBtn.classList.add("spinning");
-  pollState(true);
+  pollState(true, { refreshQuota: true });
   showToast(L.refreshed);
 });
 

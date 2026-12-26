@@ -487,3 +487,61 @@ test("Quota picks newest timestamp, resets expired buckets, and filters benign s
   assert.equal(job.log_warnings.length, 1);
   assert.equal(job.timeline.filter(ev => ev.kind === "error").length, 0);
 });
+
+test("Live app-server quota overrides stale rollout logs on refresh_quota", async t => {
+  const f = fixture(t);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const mockCli = path.join(f.dir, "mock-app-server.mjs");
+  fs.writeFileSync(
+    mockCli,
+    `import readline from "node:readline";
+if (process.argv[2] === "app-server") {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const m = JSON.parse(line);
+    if (m.id === 1) process.stdout.write(JSON.stringify({ id: 1, result: { userAgent: "mock" } }) + "\\n");
+    if (m.id === 2 && m.method === "account/rateLimits/read") {
+      process.stdout.write(JSON.stringify({
+        id: 2,
+        result: {
+          rateLimits: {
+            planType: "plus",
+            primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: ${nowSec + 18000} },
+            secondary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: ${nowSec + 604800} },
+          },
+        },
+      }) + "\\n");
+    }
+  });
+} else {
+  process.exit(0);
+}
+`
+  );
+  // Seed a stale rollout showing 87% used (old account)
+  const sessDir = path.join(f.home, "sessions", "2026", "12", "25");
+  fs.mkdirSync(sessDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(sessDir, "rollout-old-acct.jsonl"),
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: new Date(Date.now() - 60_000).toISOString(),
+      payload: {
+        type: "token_count",
+        rate_limits: {
+          plan_type: "plus",
+          primary: { used_percent: 87, window_minutes: 300, resets_at: nowSec + 3600 },
+          secondary: { used_percent: 87, window_minutes: 10080, resets_at: nowSec + 86400 },
+        },
+      },
+    }) + "\n"
+  );
+
+  f.env.CODEX_CLI_PATH = mockCli;
+  const v = await f.start("viewer");
+  const snap = await v.call("codex_live_state", { refresh_quota: true });
+  assert.equal(snap.quota.source, "live");
+  assert.equal(snap.quota.primary.remaining_percent, 100);
+  assert.equal(snap.quota.secondary.remaining_percent, 100);
+  assert.equal(snap.quota.plan_type, "plus");
+});

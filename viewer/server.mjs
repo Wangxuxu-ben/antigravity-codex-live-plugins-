@@ -2,11 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
+import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import {
   DatabaseSync, CODEX_HOME, CONFIG as CODEX_CONFIG_PATH, EFFORTS, defaults as readCodexConfig,
-  createDispatcher, dataDir, readRegisteredWorkspaces, workspaceFor, pathKey, requestCancellation, isPidAlive,
+  createDispatcher, dataDir, readRegisteredWorkspaces, workspaceFor, pathKey, requestCancellation,
+  isPidAlive, resolveCodexBinary,
 } from "../bridge/runtime.mjs";
 
 const { values } = parseArgs({ options: { "data-dir": { type: "string" } } });
@@ -27,6 +29,9 @@ const rolloutTokenCache = new Map();
 const rolloutTimelineCache = new Map();
 let recentRolloutListCache = { ts: 0, files: [] };
 let modelsFileCache = { mtimeMs: -1, activeModel: "", data: [] };
+const liveQuotaCache = { ts: 0, failTs: 0, raw: null, sampledAt: "", inflight: null };
+const LIVE_QUOTA_TTL_MS = 45_000;
+const LIVE_QUOTA_FAIL_BACKOFF_MS = 15_000;
 
 function nowIso() {
   return new Date().toISOString();
@@ -358,6 +363,145 @@ function readRolloutEnrichment(codexThreadId) {
   return data;
 }
 
+function formatRateLimitBucket(b, nowMs = Date.now()) {
+  if (!b) return null;
+  const rawPct = typeof b.used_percent === "number" ? b.used_percent : typeof b.usedPercent === "number" ? b.usedPercent : null;
+  if (rawPct === null) return null;
+  const rawUsed = Math.max(0, Math.min(100, Math.round(rawPct * 10) / 10));
+  const rawReset = b.resets_at ?? b.resetsAt ?? null;
+  const resetsAt = rawReset ? Number(rawReset) : null;
+  const resetElapsed = Boolean(resetsAt && resetsAt * 1000 <= nowMs);
+  const used = resetElapsed ? 0 : rawUsed;
+  const winMins = Number(b.window_minutes ?? b.windowDurationMins ?? 0);
+  return {
+    used_percent: used,
+    remaining_percent: Math.max(0, Math.round((100 - used) * 10) / 10),
+    last_sampled_used_percent: rawUsed,
+    reset_elapsed: resetElapsed,
+    window_minutes: winMins,
+    resets_at: resetsAt,
+  };
+}
+
+function queryAppServerRateLimits(timeoutMs = 4500) {
+  return new Promise((resolve) => {
+    let bin;
+    try {
+      bin = resolveCodexBinary();
+    } catch {
+      resolve(null);
+      return;
+    }
+    let child;
+    try {
+      child = spawn(bin.command, [...bin.baseArgs, "app-server", "--listen", "stdio://"], {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    } catch {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    let buf = "";
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(null));
+    child.stderr.on("data", () => {});
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("{")) continue;
+        let msg;
+        try {
+          msg = JSON.parse(trimmed);
+        } catch {
+          continue;
+        }
+        if (msg.id === 1 && msg.result) {
+          try {
+            child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} }) + "\n");
+            child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "account/rateLimits/read", params: {} }) + "\n");
+          } catch {
+            finish(null);
+          }
+        } else if (msg.id === 2) {
+          const rl = msg.result?.rateLimits || msg.result?.rateLimitsByLimitId?.codex || null;
+          finish(rl ? { rateLimits: rl, sampledAt: nowIso() } : null);
+        }
+      }
+    });
+    try {
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { clientInfo: { name: "codex-live", version: "1.0.0" }, capabilities: {} },
+        }) + "\n"
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+async function fetchLiveQuota({ force = false, timeoutMs = 4500 } = {}) {
+  if (process.env.CODEX_LIVE_DISABLE_LIVE_QUOTA === "1") return null;
+  const now = Date.now();
+  if (!force) {
+    if (liveQuotaCache.raw && now - liveQuotaCache.ts < LIVE_QUOTA_TTL_MS) {
+      return { rateLimits: liveQuotaCache.raw, sampledAt: liveQuotaCache.sampledAt };
+    }
+    if (liveQuotaCache.failTs && now - liveQuotaCache.failTs < LIVE_QUOTA_FAIL_BACKOFF_MS) {
+      return liveQuotaCache.raw ? { rateLimits: liveQuotaCache.raw, sampledAt: liveQuotaCache.sampledAt } : null;
+    }
+  }
+  if (liveQuotaCache.inflight) return liveQuotaCache.inflight;
+  liveQuotaCache.inflight = queryAppServerRateLimits(timeoutMs).then((res) => {
+    liveQuotaCache.inflight = null;
+    if (res?.rateLimits) {
+      liveQuotaCache.ts = Date.now();
+      liveQuotaCache.failTs = 0;
+      liveQuotaCache.raw = res.rateLimits;
+      liveQuotaCache.sampledAt = res.sampledAt;
+      return res;
+    }
+    liveQuotaCache.failTs = Date.now();
+    return liveQuotaCache.raw ? { rateLimits: liveQuotaCache.raw, sampledAt: liveQuotaCache.sampledAt } : null;
+  });
+  return liveQuotaCache.inflight;
+}
+
+function mergeLiveQuota(rolloutQuota, liveEntry) {
+  if (!liveEntry?.rateLimits) return rolloutQuota;
+  const rl = liveEntry.rateLimits;
+  const nowMs = Date.now();
+  return {
+    available: true,
+    source: "live",
+    plan_type: rl.planType || rl.plan_type || rolloutQuota?.plan_type || "",
+    primary: formatRateLimitBucket(rl.primary, nowMs),
+    secondary: formatRateLimitBucket(rl.secondary, nowMs),
+    sampled_at: liveEntry.sampledAt || nowIso(),
+    context: rolloutQuota?.context || null,
+  };
+}
+
 function readCodexQuota(activeCodexThreadId = "") {
   const files = listRecentRolloutFiles(25);
   const nowMs = Date.now();
@@ -390,27 +534,12 @@ function readCodexQuota(activeCodexThreadId = "") {
     }
   }
 
-  const fmtBucket = (b) => {
-    if (!b || typeof b.used_percent !== "number") return null;
-    const rawUsed = Math.max(0, Math.min(100, Math.round(b.used_percent * 10) / 10));
-    const resetsAt = b.resets_at ? Number(b.resets_at) : null;
-    const resetElapsed = Boolean(resetsAt && resetsAt * 1000 <= nowMs);
-    const used = resetElapsed ? 0 : rawUsed;
-    return {
-      used_percent: used,
-      remaining_percent: Math.max(0, Math.round((100 - used) * 10) / 10),
-      last_sampled_used_percent: rawUsed,
-      reset_elapsed: resetElapsed,
-      window_minutes: Number(b.window_minutes || 0),
-      resets_at: resetsAt,
-    };
-  };
-
   return {
     available: Boolean(bestRateLimits),
+    source: bestRateLimits ? "rollout" : "",
     plan_type: bestRateLimits?.plan_type || "",
-    primary: fmtBucket(bestRateLimits?.primary),
-    secondary: fmtBucket(bestRateLimits?.secondary),
+    primary: formatRateLimitBucket(bestRateLimits?.primary, nowMs),
+    secondary: formatRateLimitBucket(bestRateLimits?.secondary, nowMs),
     sampled_at: bestSampledAt,
     context,
   };
@@ -1107,6 +1236,7 @@ const TOOLS = [
         thread: { type: "string" },
         job_id: { type: "string" },
         limit: { type: "integer" },
+        refresh_quota: { type: "boolean" },
       },
     },
     _meta: {
@@ -1304,6 +1434,24 @@ async function handleMessage(msg) {
           job_id: toolArgs.job_id || "",
           limit: toolArgs.limit || 15,
         });
+        const forceQuota = Boolean(toolArgs.refresh_quota);
+        const now = Date.now();
+        let liveEntry = null;
+        if (forceQuota) {
+          liveEntry = await fetchLiveQuota({ force: true, timeoutMs: 5000 });
+        } else if (!liveQuotaCache.raw && !liveQuotaCache.failTs) {
+          liveEntry = await fetchLiveQuota({ force: false, timeoutMs: 2800 });
+        } else {
+          if (liveQuotaCache.raw) {
+            liveEntry = { rateLimits: liveQuotaCache.raw, sampledAt: liveQuotaCache.sampledAt };
+          }
+          if (now - liveQuotaCache.ts >= LIVE_QUOTA_TTL_MS && now - liveQuotaCache.failTs >= LIVE_QUOTA_FAIL_BACKOFF_MS) {
+            fetchLiveQuota({ force: false, timeoutMs: 4500 }).catch(() => {});
+          }
+        }
+        if (liveEntry) {
+          snapshot.quota = mergeLiveQuota(snapshot.quota, liveEntry);
+        }
         if (hasId) {
           sendJson({
             jsonrpc: "2.0",
