@@ -12,9 +12,9 @@
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="#why-this-exists">Why Two Agents?</a> ·
   <a href="#quick-start">Quick Start</a> ·
+  <a href="#recommended-two-agent-workflow">Workflow Playbook</a> ·
   <a href="#workspace-configuration">Workspaces</a> ·
-  <a href="#security--guardrails">Security</a> ·
-  <a href="#limitations--roadmap">Limitations</a>
+  <a href="#security--guardrails">Security</a>
 </p>
 
 <p align="center">
@@ -64,7 +64,7 @@ If you're a grad student, researcher, or developer juggling **Antigravity (Gemin
   - **Talk Directly to Codex Inside the Side Pane:** Built-in bottom composer (`Ctrl+Enter` / `Cmd+Enter`) with sandbox toggle (`Workspace write` / `Read-only`) and `+ New` channel creator (pick a registered workspace or read-only scratch). Works smoothly even if Antigravity's own model hits a quota cooldown, and every turn syncs to `bridge.db` so Antigravity can review it anytime.
   - Chronological process timeline interleaving **Codex commentary**, **grouped shell commands** (with exit codes & full stdout/stderr on click), **clickable file changes**, and **final Markdown replies**.
   - Live **PID health heartbeat**, **latest output snapshot**, and one-click **Stop** button for running jobs.
-  - **Live Telemetry Bar:** Reads local Codex rollout telemetry to display **5h remaining**, **7d weekly remaining**, and **active context window %** — plus one-click switching of Codex's default **model** and **reasoning effort** (`low` / `medium` / `high` / `xhigh`, writing cleanly to `~/.codex/config.toml`).
+  - **Real-Time Telemetry Bar:** Queries Codex CLI's official `app-server` (`account/rateLimits/read`, zero tokens used, with local rollout fallback) to display live **5h remaining**, **7d weekly remaining**, and **active context window %** — plus one-click switching of Codex's default **model** and **reasoning effort** (`low` / `medium` / `high` / `xhigh`, writing cleanly to `~/.codex/config.toml`).
   - **One-Click Handoff Back to Antigravity:** `Copy raw`, `Attach to next`, or `Ask AGY to review` right from each turn card.
   - **Bilingual UI (EN / 中文) & Native Theme Sync:** Auto-adapts to Antigravity Light/Dark themes and host locale, with an instant `EN / 中文` switcher in the top bar.
 - **Token-Efficient Lossless Reading:** Defaults to `detail_level="findings"` (full verbatim final reply + filtered caveats/warnings/failed commands), saving context tokens while never hiding bugs discovered by Codex.
@@ -164,6 +164,20 @@ If you ever want to view or take over a bridge session inside Codex directly, yo
   codex resume <codex_thread_id>
   ```
 - **Option C — Keep replies visible in Codex Desktop from the start:** Create a thread in Codex Desktop first, then tell Antigravity to bind your bridge channel to that thread UUID via `codex_bind_session`. Subsequent `codex_ask` turns will append directly to that Desktop thread.
+
+---
+
+## Recommended Two-Agent Workflow
+
+A bridge alone isn't enough — without clear collaboration rules, two AIs quickly fall into an echo chamber or overwrite each other's files. We distilled our battle-tested research & engineering rules into a full playbook + drop-in project `AGENTS.md` template:
+
+👉 **[Read the Two-Agent Collaboration Playbook (`docs/WORKFLOW.md`)](docs/WORKFLOW.md)**
+
+Key practices included in the template:
+- **Anti-Anchoring Blind Collision:** Before major architecture or research bets, Antigravity sends Codex the problem, classified constraints, and raw evidence **while hiding its own preferred design** — breaking the dual-AI echo chamber.
+- **3-Tier Constraint Separation + Ceiling & Minimal Probe First:** Separate *essential* vs. *user-mandated* vs. *legacy-inherited* constraints and run the cheapest discriminating probe before committing heavy compute.
+- **Anti-Sycophancy & Explicit Caveat Handling:** Strictly separate measured facts from estimates, refuse sunk-cost storytelling, and address every warning or failed command Codex finds (`detail_level="findings"`).
+- **Single-Writer Safety & Immutable Experiment Receipts:** Never let two sessions edit the same file simultaneously; keep frozen baselines read-only and log decisive passes *and* failures in a concise `RESULT.md`.
 
 ---
 

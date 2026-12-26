@@ -278,7 +278,7 @@ test("No hardcoded personal paths or secrets in release files", () => {
       assert.doesNotMatch(fs.readFileSync(p,"utf8"),forbidden,file);
     }
   }
-  for (const file of ["bridge","viewer/server.mjs","viewer/ui-src/app.mjs","scripts","plugin.json","mcp_config.json","rules","README.md","README.zh-CN.md"]) scan(file);
+  for (const file of ["bridge","viewer/server.mjs","viewer/ui-src/app.mjs","scripts","plugin.json","mcp_config.json","rules","docs","README.md","README.zh-CN.md"]) scan(file);
 });
 
 test("Native installer copies the release, refuses overwrite and supports force updates", t => {
