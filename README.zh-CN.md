@@ -74,7 +74,7 @@
   - **中英文双语 + 跟随宿主明暗主题：** 自动适配 Antigravity 深色/浅色主题和系统语言，顶栏支持一键切换 `中文 / EN`。
 - **省 Token 又无损排雷：** 默认以 `detail_level="findings"` 读取 Codex 回执（完整最终回复 + 自动筛出的异常/警告/踩坑汇报与真实失败命令），不把流水账塞爆上下文，也绝不漏掉 Codex 发现的 bug。
 - **严格工作区隔离：** 明确区分「工作区内（默认 `workspace-write`）」与「非工作区（默认落到独立隔离目录且 `read-only`）」，同一频道严禁跨工作区混用。
-- **可选同步到 Codex 桌面端：** 如希望在 Codex Desktop 客户端里也直接看到对话记录，可用 `codex_bind_session` 把桥接频道绑定到已有桌面端会话 UUID。
+- **自动同步显示在 Codex 桌面端（0 额外 Token）：** 新建桥接频道时，桥接器会先通过官方 `codex app-server`（`thread/start` + `thread/name/set`）预建一个 `source="vscode"` 空线程（自动命名为 `AG · 频道名 · 时间`），再通过 `codex exec resume` 发消息——**新建对话会自动出现在 Codex 桌面端列表里**！老版本 CLI 不支持时自动无缝降级回无头 `codex exec`。也支持用 `codex_bind_session` 绑定已有桌面端会话。
 
 ---
 
@@ -156,20 +156,17 @@ node scripts/doctor.mjs
 3. **随时切模型与思考程度**：
    - 点侧边栏顶部的模型胶囊（如 `GPT-5.3 Codex · high`）即可修改全局默认配置（写入 `~/.codex/config.toml`，下轮生效），或在派活时直接口头指定 `low / medium / high / xhigh`。
 
-### 为什么在 Codex / ChatGPT 客户端里看不到桥接记录？怎么找回或接管？
+### 桥接对话会自动出现在 Codex 桌面端吗？怎么接管续聊？
 
-> [!NOTE]
-> **这是正常现象，不是丢记录：** 桥接器默认通过 `codex exec` 无头模式调用本地 Codex，这类会话在 `~/.codex/state_5.sqlite` 中标记为 `source = 'exec'`；而 **Codex 桌面端客户端默认只展示自己创建的 `source = 'vscode'` 会话**，因此默认不会出现在 Codex 客户端左侧列表里——但所有完整过程、命令、回复都实时显示在 **Antigravity 的 Codex Live 侧边栏**，同时完整保存在本地 `~/.codex/sessions/` 与 `${PLUGIN_DATA}/transcripts/` 下。
+> [!TIP]
+> **现在默认自动在 Codex 桌面端可见！** 新开桥接频道时，桥接器会先走官方 `codex app-server`（`thread/start` + `thread/name/set`，零额外 Token 消耗）建一个带名称的桌面端线程（`AG · 频道名 · 时间`），再用 `codex exec resume` 派发任务，所以同一工作区下的新对话会**直接出现在 Codex 桌面端左侧列表**里。（如果本机是老版本 CLI 或 `app-server` 不可用，会自动无感降级回无头 `codex exec`，并在侧边栏全程可见。）
 
-如果你确实想把某次桥接对话搬回 Codex 那边继续干，有 **3 种方式**：
+> [!WARNING]
+> **注意防撞锁：** 你随时可以在 Codex 桌面端查看这个 `AG · ...` 线程，也可以等 Antigravity 这一轮跑完后再去桌面端接着聊；但**不要在 Antigravity 正在跑 `codex_ask` 的同一时刻，在桌面端往同一个线程发消息**，避免两边争抢同一个线程写锁。
 
-- **方式 A（在 Codex 桌面端直接让它恢复接手）**：从 Antigravity 调一次 `codex_sessions`（或看侧边栏/日志）拿到 `codex_thread_id`，在 Codex 桌面端同一工作区里直接跟它说**「帮我恢复并接续这个会话 `<codex_thread_id>`（或读取对应的 rollout / transcript 记录）」**，Codex 就能直接把历史上下文和改动全读出来接着干。
-- **方式 B（终端一行命令原生无缝续聊）**：在项目终端直接运行：
-  ```bash
-  codex resume <codex_thread_id>
-  ```
-  即可按原生 CLI 交互界面完整恢复整个上下文。
-- **方式 C（想一开始就在 Codex 桌面端列表里直接看见）**：先在 Codex 桌面端对应工作区新建一个对话，然后在 Antigravity 里说**「把频道 `xxx` 绑定到我刚才新建的那个 Codex 桌面端会话」**（触发 `codex_bind_session`），之后每次派发都会直接续写到那个桌面端会话里。
+其他联动方式：
+- **绑定已有桌面端对话**：先在 Codex 桌面端新建对话，再让 Antigravity 用 `codex_bind_session` 把频道绑到那个 UUID。
+- **终端原生续聊**：任何历史会话（包括老的无头会话）都可以用 `codex resume <codex_thread_id>` 在终端一行命令无缝接续，或在 Codex 客户端里提供 `codex_thread_id` 让它读取历史记录接手。
 
 ---
 

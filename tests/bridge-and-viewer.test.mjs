@@ -23,6 +23,7 @@ function fixture(t) {
   fs.mkdirSync(cwd);
   fs.writeFileSync(html, "<main>Mock app</main>");
   fs.writeFileSync(cli, `
+    if (process.argv[2] === "app-server") process.exit(1);
     let prompt = "";
     for await (const chunk of process.stdin) prompt += chunk;
     console.log(JSON.stringify({type:"thread.started",thread_id:"mock-session"}));
@@ -544,4 +545,58 @@ if (process.argv[2] === "app-server") {
   assert.equal(snap.quota.primary.remaining_percent, 100);
   assert.equal(snap.quota.secondary.remaining_percent, 100);
   assert.equal(snap.quota.plan_type, "plus");
+});
+
+test("Desktop-visible pre-session via app-server succeeds and falls back gracefully when unavailable", async t => {
+  const f = fixture(t);
+  const desktopUuid = "01999999-1111-7222-8333-444444444444";
+  const rolloutPath = path.join(f.dir, "mock-desktop-rollout.jsonl");
+  const mockCli = path.join(f.dir, "mock-desktop-cli.mjs");
+  fs.writeFileSync(
+    mockCli,
+    `import readline from "node:readline";
+import fs from "node:fs";
+if (process.argv[2] === "app-server") {
+  console.log("non-json startup banner should be ignored");
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const m = JSON.parse(line);
+    if (m.id === 1) process.stdout.write(JSON.stringify({ id: 1, result: { userAgent: "mock" } }) + "\\n");
+    if (m.method === "thread/start") {
+      fs.writeFileSync(${JSON.stringify(rolloutPath)}, "");
+      process.stdout.write(JSON.stringify({ id: m.id, result: { thread: { id: ${JSON.stringify(desktopUuid)}, source: "vscode", path: ${JSON.stringify(rolloutPath)} } } }) + "\\n");
+    }
+    if (m.method === "thread/name/set") {
+      process.stdout.write(JSON.stringify({ id: m.id, result: {} }) + "\\n");
+    }
+  });
+} else {
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    console.log(JSON.stringify({ type: "thread.started", thread_id: ${JSON.stringify(desktopUuid)} }));
+    console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(process.argv.slice(2)) } }));
+    process.exit(0);
+  });
+}
+`
+  );
+  f.env.CODEX_CLI_PATH = mockCli;
+  const b = await f.start("bridge");
+  const res = await b.call("codex_ask", { thread: "desk", prompt: "hello", in_workspace: false });
+  assert.equal(res.status, "completed");
+  assert.equal(res.visible_in_desktop, true);
+  assert.equal(res.codex_thread_id, desktopUuid);
+  const cliArgs = JSON.parse(res.reply);
+  assert.deepEqual(cliArgs.slice(0, 2), ["exec", "resume"]);
+  assert.ok(cliArgs.includes(desktopUuid));
+
+  // Verify graceful fallback when app-server is disabled or unavailable
+  f.env.CODEX_LIVE_DISABLE_DESKTOP_SESSION = "1";
+  const b2 = await f.start("bridge");
+  const res2 = await b2.call("codex_ask", { thread: "headless_fb", prompt: "hello", in_workspace: false });
+  assert.equal(res2.status, "completed");
+  assert.equal(res2.visible_in_desktop, false);
+  const cliArgs2 = JSON.parse(res2.reply);
+  assert.equal(cliArgs2[0], "exec");
+  assert.notEqual(cliArgs2[1], "resume");
 });

@@ -366,7 +366,7 @@ const DIRECT_CODEX_TOOLS = [
           description: "Logical channel name (e.g. 'backend', 'default'). Reuses its saved Codex session unless new_session=true.",
         },
         codex_thread_id: { type: "string", description: "Optional explicit Codex session UUID to resume (e.g. a Codex Desktop thread)." },
-        new_session: { type: "boolean", description: "If true, start a new headless Codex session and bind it to this thread." },
+        new_session: { type: "boolean", description: "If true, start a new Codex session (Desktop-visible when app-server is available, with automatic headless fallback) and bind it to this thread." },
         in_workspace: {
           type: "boolean",
           description:

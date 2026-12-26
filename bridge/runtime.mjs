@@ -710,7 +710,7 @@ export function createDispatcher(DATA_DIR) {
       if (inWorkspace === false && cwd && pathKey(cwd) !== pathKey(NON_WORKSPACE_DIR))
         throw new Error("Non-workspace channels use the isolated scratch directory. Omit cwd. " + workspaceHelp);
     }
-    const resumeId = newSession ? null : codexThreadId || existingThread?.codex_thread_id || null;
+    let resumeId = newSession ? null : codexThreadId || existingThread?.codex_thread_id || null;
     let visibleInDesktop = false;
     let resolvedCwd;
     if (resumeId) {
@@ -755,6 +755,26 @@ export function createDispatcher(DATA_DIR) {
     const logPath = path.join(JOBS_DIR, `${jobId}.jsonl`);
     const outPath = path.join(JOBS_DIR, `${jobId}.last.txt`);
 
+    // Pre-create an empty Desktop-visible (source="vscode") thread via official codex app-server
+    // without submitting a prompt (zero tokens), then run `codex exec resume <id> -`.
+    // Gracefully falls back to headless `codex exec -` if app-server is unavailable or times out.
+    if (!resumeId && process.env.CODEX_LIVE_DISABLE_DESKTOP_SESSION !== "1") {
+      const desktopScript = path.join(import.meta.dirname, "desktop.mjs");
+      if (fs.existsSync(desktopScript)) {
+        const cleanName = "AG · " + thread.replace(/[\r\n\t]/g, " ").slice(0, 65) + " · " + new Date().toLocaleString("sv-SE");
+        const init = spawnSync(
+          process.execPath,
+          [desktopScript, JSON.stringify({ ...bin, cwd: resolvedCwd, sandbox: effectiveSandbox, model, name: cleanName })],
+          { windowsHide: true, timeout: 8000, encoding: "utf8" }
+        );
+        const candidateId = init.stdout?.trim();
+        if (init.status === 0 && /^[a-f0-9-]{36}$/.test(candidateId || "")) {
+          resumeId = candidateId;
+          visibleInDesktop = true;
+        }
+      }
+    }
+
     const codexArgs = [...bin.baseArgs, "exec"];
     if (resumeId) {
       codexArgs.push(
@@ -792,7 +812,7 @@ export function createDispatcher(DATA_DIR) {
     const ts = nowIso();
     upsertThread(thread, {
       codexThreadId: resumeId,
-      resetSession: newSession,
+      resetSession: newSession && !resumeId,
       cwd: resolvedCwd,
       inWorkspace: wsInfo.in_workspace,
       workspaceName: wsInfo.workspace_name,

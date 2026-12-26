@@ -69,7 +69,7 @@ If you're a grad student, researcher, or developer juggling **Antigravity (Gemin
   - **Bilingual UI (EN / 中文) & Native Theme Sync:** Auto-adapts to Antigravity Light/Dark themes and host locale, with an instant `EN / 中文` switcher in the top bar.
 - **Token-Efficient Lossless Reading:** Defaults to `detail_level="findings"` (full verbatim final reply + filtered caveats/warnings/failed commands), saving context tokens while never hiding bugs discovered by Codex.
 - **Strict Workspace Isolation:** Distinguishes registered workspaces (`workspace-write` by default) from non-workspace sessions (`read-only` inside an isolated scratch directory) and refuses to mix them on the same channel.
-- **Optional Codex Desktop Sync:** Bind a bridge channel to an existing Codex Desktop thread UUID via `codex_bind_session` if you also want replies visible inside Codex Desktop.
+- **Automatic Codex Desktop Visibility (Zero Extra Tokens):** New bridge channels automatically pre-register an official `source="vscode"` thread via `codex app-server` (`thread/start` + `thread/name/set`, named `AG · <channel> · <timestamp>`) before running `codex exec resume`, so conversations appear directly inside **Codex Desktop** too — with seamless fallback to headless `codex exec` on older CLIs. You can also bind existing Desktop threads via `codex_bind_session`.
 
 ---
 
@@ -151,19 +151,17 @@ Once enabled, the bundled [rules/AGENTS.md](rules/AGENTS.md) automatically teach
 3. **Switch model & reasoning effort anytime:**
    - Click the model pill in the side pane header to update defaults in `~/.codex/config.toml` (takes effect on the next turn), or pass `model` / `reasoning_effort` per turn.
 
-### Why Don't Bridge Sessions Show Up in the Codex Desktop App? (And How to Resume Them)
+### Seeing & Resuming Bridge Sessions Inside Codex Desktop
 
-> [!NOTE]
-> **This is expected — nothing is lost:** Headless bridge runs invoke `codex exec`, which Codex stores in `~/.codex/state_5.sqlite` with `source = 'exec'`. Because the **Codex Desktop GUI only lists `source = 'vscode'` threads**, new bridge channels won't appear in the Codex Desktop sidebar by default. Everything is streamed live in **Antigravity's Codex Live side pane** and persisted locally under `~/.codex/sessions/` and `${PLUGIN_DATA}/transcripts/`.
+> [!TIP]
+> **Visible in Codex Desktop Automatically:** When starting a new channel, the bridge uses the official `codex app-server` (`thread/start` + `thread/name/set`, 0 extra tokens) to create a Desktop-visible thread (`AG · <channel> · <timestamp>`) and then runs `codex exec resume` on it. That means new bridge conversations show up directly in **Codex Desktop** under the same workspace! *(On older Codex CLIs without `app-server`, it gracefully falls back to headless `codex exec`.)*
 
-If you ever want to view or take over a bridge session inside Codex directly, you have **three easy options**:
+> [!WARNING]
+> **Avoid Concurrent Writes on the Same Thread:** You can inspect the thread in Codex Desktop anytime or continue chatting there after Antigravity's turn finishes, but **do not send a message in Codex Desktop to the exact same `AG · ...` thread while Antigravity is actively running a turn on it**, or both processes will contend for the same thread writer lock.
 
-- **Option A — Ask Codex directly to restore context:** Grab the `codex_thread_id` (via `codex_sessions` or the transcript header) and tell Codex inside the same workspace to restore/read that session ID (or its rollout JSONL / transcript Markdown) and pick up right where it left off.
-- **Option B — Native CLI resume (exact session handoff):** Run in your terminal:
-  ```bash
-  codex resume <codex_thread_id>
-  ```
-- **Option C — Keep replies visible in Codex Desktop from the start:** Create a thread in Codex Desktop first, then tell Antigravity to bind your bridge channel to that thread UUID via `codex_bind_session`. Subsequent `codex_ask` turns will append directly to that Desktop thread.
+Other ways to connect or take over sessions:
+- **Bind an existing Desktop thread:** Create a thread in Codex Desktop first, then ask Antigravity to bind your channel via `codex_bind_session`.
+- **Native CLI resume:** Run `codex resume <codex_thread_id>` in your terminal to pick up any thread interactively.
 
 ---
 
