@@ -3,6 +3,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
+import katex from "katex";
 import { Marked } from "marked";
 
 const app = new App({ name: "Codex Live", version: "1.0.0" }, {});
@@ -47,10 +48,63 @@ marked.use({
   },
 });
 
+function renderKatexExpr(expr, displayMode) {
+  try {
+    const html = katex.renderToString(String(expr || "").trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+      trust: false,
+    });
+    return displayMode ? `<div class="katex-display-wrap">${html}</div>` : html;
+  } catch {
+    return `<code>${escapeHtml(expr)}</code>`;
+  }
+}
+
 function renderMarkdown(mdText) {
   if (!mdText) return "";
   try {
-    return marked.parse(String(mdText));
+    const codeTokens = [];
+    const mathTokens = [];
+    const pushCode = (m) => {
+      const idx = codeTokens.length;
+      codeTokens.push(m);
+      return `CODEXLIVECODE${idx}TOKEN`;
+    };
+    const pushMath = (expr, displayMode) => {
+      const idx = mathTokens.length;
+      mathTokens.push(renderKatexExpr(expr, displayMode));
+      return displayMode
+        ? `\n\nCODEXLIVEMATH${idx}TOKEN\n\n`
+        : `CODEXLIVEMATH${idx}TOKEN`;
+    };
+
+    // 1. Shield fenced code blocks & inline code spans before math extraction
+    let src = String(mdText)
+      .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, pushCode)
+      .replace(/`[^`\n]+`/g, pushCode);
+
+    // 2. Extract LaTeX display math: $$...$$ and \[...\]
+    src = src.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr) => pushMath(expr, true));
+    src = src.replace(/\\\[([\s\S]+?)\\\]/g, (_m, expr) => pushMath(expr, true));
+
+    // 3. Extract LaTeX inline math: \(...\) and guarded $...$
+    src = src.replace(/\\\(([\s\S]+?)\\\)/g, (_m, expr) => pushMath(expr, false));
+    src = src.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g, (full, pre, expr) => {
+      // Avoid accidental currency pairs like "$5 to $10" when expr is plain prose/numbers
+      if (/^\d+(?:[.,]\d+)?\s+[a-zA-Z\u4e00-\u9fa5]/.test(expr)) return full;
+      return `${pre}${pushMath(expr, false)}`;
+    });
+
+    // 4. Restore code tokens so marked renders code blocks normally
+    src = src.replace(/CODEXLIVECODE(\d+)TOKEN/g, (_m, i) => codeTokens[Number(i)] ?? "");
+
+    // 5. Parse Markdown and restore rendered KaTeX HTML
+    let html = marked.parse(src);
+    html = html.replace(/<p>\s*CODEXLIVEMATH(\d+)TOKEN\s*<\/p>/g, (_m, i) => mathTokens[Number(i)] ?? "");
+    html = html.replace(/CODEXLIVEMATH(\d+)TOKEN/g, (_m, i) => mathTokens[Number(i)] ?? "");
+    return html;
   } catch {
     return `<pre>${escapeHtml(mdText)}</pre>`;
   }

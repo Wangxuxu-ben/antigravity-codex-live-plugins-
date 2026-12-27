@@ -1702,6 +1702,27 @@ body {
   font-size: 11.2px;
 }
 
+/* KaTeX Math Rendering (Self-contained, narrow-pane safe) */
+.md .katex {
+  font-size: 1.04em;
+  color: var(--fg);
+}
+
+.katex-display-wrap {
+  margin: 8px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+.katex-display-wrap .katex-display {
+  margin: 0.2em 0;
+}
+
 /* Error */
 .error-section {
   padding: 9px 12px;

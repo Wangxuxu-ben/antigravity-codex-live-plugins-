@@ -18,7 +18,23 @@ const built = await esbuild.build({
 });
 
 const jsCode = built.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");
-const cssCode = fs.readFileSync(path.join(__dirname, "styles.css"), "utf8");
+
+// Inline KaTeX CSS with self-contained base64 woff2 fonts (CSP-safe: data: fonts allowed, zero external requests)
+const katexDistDir = path.join(__dirname, "node_modules", "katex", "dist");
+const katexRawCss = fs.readFileSync(path.join(katexDistDir, "katex.min.css"), "utf8");
+let inlinedFonts = 0;
+const katexCss = katexRawCss.replace(/src:([^;{}]+)(;?)/g, (full, srcList, semi) => {
+  const woff2Match = srcList.match(/url\((fonts\/[^)]+\.woff2)\)\s*format\(["']?woff2["']?\)/);
+  if (!woff2Match) return full;
+  const fontFile = path.join(katexDistDir, woff2Match[1]);
+  if (!fs.existsSync(fontFile)) return full;
+  const b64 = fs.readFileSync(fontFile).toString("base64");
+  inlinedFonts += 1;
+  return `src:url(data:font/woff2;base64,${b64}) format("woff2")${semi}`;
+});
+if (inlinedFonts === 0) throw new Error("Failed to inline KaTeX woff2 fonts");
+
+const cssCode = `${katexCss}\n${fs.readFileSync(path.join(__dirname, "styles.css"), "utf8")}`;
 
 const html = `<!doctype html>
 <html lang="en">
