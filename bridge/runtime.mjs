@@ -788,7 +788,7 @@ export function createDispatcher(DATA_DIR) {
         "-c",
         `approval_policy="never"`
       );
-      if (reasoningEffort) codexArgs.push("-c", `model_reasoning_effort="${reasoningEffort}"`);
+      if (reasoningEffort) codexArgs.push("--effort", reasoningEffort);
       if (model) codexArgs.push("-m", model);
       codexArgs.push(resumeId, "-");
     } else {
@@ -804,7 +804,7 @@ export function createDispatcher(DATA_DIR) {
         "-c",
         `approval_policy="never"`
       );
-      if (reasoningEffort) codexArgs.push("-c", `model_reasoning_effort="${reasoningEffort}"`);
+      if (reasoningEffort) codexArgs.push("--effort", reasoningEffort);
       if (model) codexArgs.push("-m", model);
       codexArgs.push("-");
     }

@@ -619,7 +619,8 @@ function isBenignStderrLine(line) {
   if (!line) return false;
   return (
     /ignoring \d+ unrecognized configuration setting/i.test(line) ||
-    /codex_memories_write::.*Phase 2 no changes/i.test(line)
+    /codex_memories_write::.*Phase 2 no changes/i.test(line) ||
+    /^Warning:\s+.*deprecated/i.test(line)
   );
 }
 

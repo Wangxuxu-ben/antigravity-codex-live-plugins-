@@ -155,11 +155,12 @@ test("Workspace boundary, resume validation, CLI overrides and Markdown without 
   assert.equal(result.effective_reasoning_effort,"xhigh");
   const args = JSON.parse(result.reply);
   assert.equal(args[args.indexOf("-m")+1],"override");
-  assert.equal(args[args.indexOf('model_reasoning_effort="xhigh"')-1],"-c");
+  assert.equal(args[args.indexOf("--effort")+1],"xhigh");
   assert.match(fs.readFileSync(path.join(f.data,"transcripts/default.md"),"utf8"),/hello[\s\S]*override/);
   await ask({in_workspace:false},/in_workspace=false/);
   const resumed = await ask({in_workspace:true,reasoning_effort:"low"});
-  assert.ok(JSON.parse(resumed.reply).includes('model_reasoning_effort="low"'));
+  const resumedArgs = JSON.parse(resumed.reply);
+  assert.equal(resumedArgs[resumedArgs.indexOf("--effort")+1],"low");
   const fresh = await ask({new_session:true,in_workspace:false,log_to_mailbox:false});
   assert.equal(fresh.effective_model,"base");
   assert.equal(fresh.effective_reasoning_effort,"medium");
@@ -384,7 +385,7 @@ test("Workspace sends resume the saved session, enforce boundaries and recover d
   assert.deepEqual(args.slice(0,2),["exec","resume"]);
   assert.ok(args.includes("mock-session"));
   assert.ok(args.includes('sandbox_mode="read-only"'));
-  assert.ok(args.includes('model_reasoning_effort="low"'));
+  assert.equal(args[args.indexOf("--effort")+1],"low");
   assert.equal(args[args.indexOf("-m")+1],"custom");
   assert.equal((await v.call("codex_live_state",{thread:"work"})).jobs.find(j=>j.job_id===first.job_id).status,"interrupted");
   const bridge = await f.start("bridge");
@@ -461,7 +462,8 @@ test("Quota picks newest timestamp, resets expired buckets, and filters benign s
   const logPath = path.join(f.data, "jobs", "job_stderr.jsonl");
   fs.writeFileSync(
     logPath,
-    "[STDERR] 2026-12-25T07:00:06.321349Z ERROR codex_memories_write::phase2: Phase 2 no changes\n"
+    "[STDERR] 2026-12-25T07:00:06.321349Z ERROR codex_memories_write::phase2: Phase 2 no changes\n" +
+    "[STDERR] Warning: -c/--config for model_reasoning_effort is deprecated. Use --effort <LEVEL>.\n"
   );
   const b = await f.start("bridge");
   await b.call("codex_sessions");
@@ -482,10 +484,10 @@ test("Quota picks newest timestamp, resets expired buckets, and filters benign s
   // Primary bucket reset_at is in the past => auto-reset to 100% remaining
   assert.equal(snap.quota.primary.remaining_percent, 100);
   assert.equal(snap.quota.primary.reset_elapsed, true);
-  // Benign stderr line went to log_warnings, NOT log_errors or error timeline block
+  // Benign stderr lines went to log_warnings, NOT log_errors or error timeline block
   const job = snap.jobs[0];
   assert.equal(job.log_errors.length, 0);
-  assert.equal(job.log_warnings.length, 1);
+  assert.equal(job.log_warnings.length, 2);
   assert.equal(job.timeline.filter(ev => ev.kind === "error").length, 0);
 });
 
